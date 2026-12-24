@@ -2,6 +2,8 @@ using AkersSeptics.Core.Estimator;
 using AkersSeptics.Core.Leads;
 using AkersSeptics.Core.Outbox;
 using AkersSeptics.Core.Scheduling;
+using AkersSeptics.Core.Staffing;
+using AkersSeptics.Core.Texting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -42,6 +44,14 @@ public class AppDbContext : DbContext
     public DbSet<EstimateModifier> EstimateModifiers => Set<EstimateModifier>();
 
     public DbSet<Estimate> Estimates => Set<Estimate>();
+
+    public DbSet<StaffUser> StaffUsers => Set<StaffUser>();
+
+    public DbSet<TextThread> TextThreads => Set<TextThread>();
+
+    public DbSet<TextMessage> TextMessages => Set<TextMessage>();
+
+    public DbSet<CannedReply> CannedReplies => Set<CannedReply>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -151,6 +161,44 @@ public class AppDbContext : DbContext
             entity.Property(e => e.High).HasColumnType("numeric(10,2)");
             entity.Property(e => e.AppliedModifierIds).IsRequired();
             entity.HasIndex(e => e.LeadId);
+        });
+
+        modelBuilder.Entity<StaffUser>(entity =>
+        {
+            entity.HasKey(u => u.Id);
+            entity.Property(u => u.Username).HasMaxLength(100).IsRequired();
+            entity.Property(u => u.PasswordHash).IsRequired();
+            entity.Property(u => u.DisplayName).HasMaxLength(200).IsRequired();
+            entity.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
+            entity.HasIndex(u => u.Username).IsUnique();
+        });
+
+        modelBuilder.Entity<TextThread>(entity =>
+        {
+            entity.HasKey(t => t.Id);
+            entity.Property(t => t.CustomerPhone).HasMaxLength(20).IsRequired();
+            entity.Property(t => t.CustomerName).HasMaxLength(200);
+            entity.Property(t => t.AssignedToDisplayName).HasMaxLength(200);
+            entity.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
+            entity.HasIndex(t => t.CustomerPhone).IsUnique();
+            entity.HasIndex(t => new { t.Status, t.LastMessageAt });
+        });
+
+        modelBuilder.Entity<TextMessage>(entity =>
+        {
+            entity.HasKey(m => m.Id);
+            entity.Property(m => m.Direction).HasConversion<string>().HasMaxLength(20);
+            entity.Property(m => m.Body).IsRequired();
+            entity.Property(m => m.ProviderMessageId).HasMaxLength(100);
+            entity.Property(m => m.CannedReplyName).HasMaxLength(200);
+            entity.HasIndex(m => new { m.ThreadId, m.CreatedAt });
+        });
+
+        modelBuilder.Entity<CannedReply>(entity =>
+        {
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.Name).HasMaxLength(100).IsRequired();
+            entity.Property(r => r.Body).IsRequired();
         });
 
         // Npgsql's "timestamp with time zone" column type only accepts

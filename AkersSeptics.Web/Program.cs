@@ -2,6 +2,8 @@ using System.Threading.RateLimiting;
 using AkersSeptics.Core.Estimator;
 using AkersSeptics.Core.Leads;
 using AkersSeptics.Core.Scheduling;
+using AkersSeptics.Core.Staffing;
+using AkersSeptics.Core.Texting;
 using AkersSeptics.Core.Webhooks;
 using AkersSeptics.Data;
 using AkersSeptics.Integrations;
@@ -10,7 +12,9 @@ using AkersSeptics.Web.Components;
 using AkersSeptics.Web.Estimator;
 using AkersSeptics.Web.Leads;
 using AkersSeptics.Web.Scheduling;
+using AkersSeptics.Web.Texting;
 using AkersSeptics.Web.Webhooks;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
@@ -61,6 +65,25 @@ builder.Services.AddScoped<EstimatorEngine>();
 // consent, and outbox pipeline) once the customer shares contact info.
 builder.Services.AddScoped<EstimateLeadService>();
 
+// Two-way texting staff inbox (Feature 06.02): cookie-authenticated staff
+// sessions, role-based authorization policies, SignalR live updates, and
+// the texting service itself (message log + outbound-send/Zoho-log outbox
+// writes, mirroring SchedulingService's reliability pattern).
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.LoginPath = "/staff/login";
+        options.AccessDeniedPath = "/staff/login";
+        options.Cookie.Name = "AkersSepticsStaffAuth";
+    });
+builder.Services.AddAuthorization(options => options.AddStaffAuthorizationPolicies());
+builder.Services.AddScoped<IStaffUserStore, EfStaffUserStore>();
+builder.Services.AddScoped<ITextingStore, EfTextingStore>();
+builder.Services.AddScoped<ICannedReplyStore, EfCannedReplyStore>();
+builder.Services.AddScoped<ISystemRecordLookup, EfSystemRecordLookup>();
+builder.Services.AddSingleton<ITextMessageNotifier, SignalRTextMessageNotifier>();
+builder.Services.AddScoped<TextingService>();
+
 // Basic bot protection on the lead-capture endpoint: 5 submissions per
 // minute per client IP, per Features/03's "rate limiting / bot protection" criterion.
 builder.Services.AddRateLimiter(options =>
@@ -86,6 +109,10 @@ using (var migrationScope = app.Services.CreateScope())
     var dbContext = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
     await dbContext.Database.MigrateAsync();
     await EstimateRuleSeeder.SeedAsync(dbContext);
+    await CannedReplySeeder.SeedAsync(dbContext);
+
+    var staffUserStore = migrationScope.ServiceProvider.GetRequiredService<IStaffUserStore>();
+    await StaffUserSeeder.SeedAsync(staffUserStore, app.Configuration);
 }
 
 // Configure the HTTP request pipeline.
@@ -105,12 +132,18 @@ app.UseHttpsRedirection();
 app.UseAntiforgery();
 app.UseRateLimiter();
 
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapWebhookEndpoints();
 app.MapLeadEndpoints();
 app.MapSchedulingEndpoints();
 app.MapEstimatorEndpoints();
 app.MapEstimateLeadEndpoints();
+app.MapStaffAuthEndpoints();
+app.MapTextingEndpoints();
 app.MapHub<SchedulingHub>("/hubs/scheduling");
+app.MapHub<TextingHub>("/hubs/texting");
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

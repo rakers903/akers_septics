@@ -35,6 +35,9 @@ public class CrmCreateLeadHandlerTests
 
         public Task<IReadOnlyList<CrmAvailabilitySlot>> GetAvailabilityAsync(string serviceAreaZip, DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<CrmAvailabilitySlot>>([]);
+
+        public Task<CrmWriteResult> LogTextMessageAsync(CrmTextMessageLog log, CancellationToken cancellationToken = default) =>
+            Task.FromResult(CrmWriteResult.Ok(string.Empty));
     }
 
     private static OutboxMessage BuildMessage(Guid leadId, CrmLead crmLead) => new()

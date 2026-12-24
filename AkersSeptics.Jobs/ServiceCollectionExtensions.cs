@@ -25,6 +25,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IOutboxMessageHandler, CrmCreateLeadHandler>();
         services.AddScoped<IOutboxMessageHandler, CrmCreateOrUpdateJobHandler>();
         services.AddScoped<IOutboxMessageHandler, SmsSendHandler>();
+        services.AddScoped<IOutboxMessageHandler, CrmLogTextMessageHandler>();
 
         services.AddScoped<OutboxProcessor>();
         services.AddHostedService<OutboxDispatcherHostedService>();

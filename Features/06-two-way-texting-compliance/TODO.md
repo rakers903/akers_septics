@@ -5,7 +5,7 @@ unblocked lower-numbered sub-feature is still unchecked. See `_index.md` for
 full context and `../../CLAUDE.md` for execution rules.
 
 - [x] 01-text-us-deeplink-consent.md
-- [ ] 02-inbox-logging.md
+- [x] 02-inbox-logging.md
 - [ ] 03-after-hours-autoreply.md
 - [ ] 04-stop-compliance-10dlc.md
 - [ ] 05-reply-time-metrics.md

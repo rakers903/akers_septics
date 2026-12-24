@@ -1,0 +1,131 @@
+@page "/staff/inbox"
+@rendermode InteractiveWebAssembly
+@namespace AkersSeptics.Web.Client.Staff
+@using Microsoft.AspNetCore.SignalR.Client
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<PageTitle>Texting Inbox | Akers Septics</PageTitle>
+
+<section class="service-section" aria-label="Staff texting inbox">
+    <h1>Texting inbox</h1>
+
+    @if (_notAuthenticated)
+    {
+        <p>You must <a href="/staff/login">sign in</a> to view the inbox.</p>
+    }
+    else
+    {
+        <div class="staff-inbox">
+            <aside class="staff-inbox__threads">
+                <h2>Threads</h2>
+                <ul>
+                    @foreach (var thread in _threads)
+                    {
+                        <li class="@(thread.Id == _selectedThreadId ? "is-selected" : "")">
+                            <button type="button" @onclick="() => SelectThreadAsync(thread.Id)">
+                                <strong>@(thread.CustomerName ?? thread.CustomerPhone)</strong>
+                                <span class="staff-inbox__status">@thread.Status</span>
+                                @if (!string.IsNullOrEmpty(thread.AssignedToDisplayName))
+                                {
+                                    <span class="staff-inbox__assignee">@thread.AssignedToDisplayName</span>
+                                }
+                            </button>
+                        </li>
+                    }
+                </ul>
+            </aside>
+
+            <section class="staff-inbox__thread">
+                @if (_selectedThreadId is null)
+                {
+                    <p>Select a thread.</p>
+                }
+                else
+                {
+                    <div class="staff-inbox__messages">
+                        @foreach (var message in _messages)
+                        {
+                            <div class="staff-inbox__message staff-inbox__message--@message.Direction.ToLowerInvariant()">
+                                <span>@message.Body</span>
+                                <time>@(message.CreatedAt.ToLocalTime().ToString("g"))</time>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="staff-inbox__actions">
+                        <button type="button" @onclick="AssignToMeAsync">Assign to me</button>
+                        <button type="button" @onclick="ResolveAsync">Resolve</button>
+                    </div>
+
+                    @if (_cannedReplies.Count > 0)
+                    {
+                        <select @bind="_selectedCannedReplyId">
+                            <option value="">Canned reply...</option>
+                            @foreach (var reply in _cannedReplies)
+                            {
+                                <option value="@reply.Id">@reply.Name</option>
+                            }
+                        </select>
+                        <button type="button" @onclick="UseCannedReplyAsync">Use</button>
+                    }
+
+                    <EditForm Model="_replyModel" OnValidSubmit="SendReplyAsync">
+                        <InputTextArea @bind-Value="_replyModel.Body" rows="3" />
+                        <button type="submit" disabled="@_sending">Send</button>
+                    </EditForm>
+                }
+            </section>
+
+            <aside class="staff-inbox__sidebar">
+                <h2>System record</h2>
+                @if (_selectedThreadId is null)
+                {
+                    <p>Select a thread to see related leads/appointments.</p>
+                }
+                else if (_systemRecord is not null)
+                {
+                    <h3>Leads</h3>
+                    @if (_systemRecord.Leads.Count == 0)
+                    {
+                        <p>No leads on file.</p>
+                    }
+                    else
+                    {
+                        <ul>
+                            @foreach (var lead in _systemRecord.Leads)
+                            {
+                                <li>@lead.ServiceType — @lead.Status (@lead.CreatedAt.ToLocalTime().ToString("d"))</li>
+                            }
+                        </ul>
+                    }
+
+                    <h3>Appointments</h3>
+                    @if (_systemRecord.Appointments.Count == 0)
+                    {
+                        <p>No appointments on file.</p>
+                    }
+                    else
+                    {
+                        <ul>
+                            @foreach (var appt in _systemRecord.Appointments)
+                            {
+                                <li>
+                                    @appt.ServiceType — @appt.Status (@appt.WindowStart.ToLocalTime().ToString("g"))
+                                    @if (!string.IsNullOrEmpty(appt.GateCode))
+                                    {
+                                        <div>Gate code: @appt.GateCode</div>
+                                    }
+                                    @if (!string.IsNullOrEmpty(appt.LidOrPanelLocation))
+                                    {
+                                        <div>Lid/panel: @appt.LidOrPanelLocation</div>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                }
+            </aside>
+        </div>
+    }
+</section>

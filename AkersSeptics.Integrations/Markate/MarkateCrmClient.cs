@@ -46,6 +46,9 @@ public class MarkateCrmClient : ICrmClient
     public Task<CrmWriteResult> CreateOrUpdateContractAsync(CrmContract contract, CancellationToken cancellationToken = default) =>
         PostAsync("api/v1/contracts", contract, cancellationToken);
 
+    public Task<CrmWriteResult> LogTextMessageAsync(CrmTextMessageLog log, CancellationToken cancellationToken = default) =>
+        PostAsync("api/v1/text-log", log, cancellationToken);
+
     public async Task<IReadOnlyList<CrmAvailabilitySlot>> GetAvailabilityAsync(
         string serviceAreaZip,
         DateOnly from,

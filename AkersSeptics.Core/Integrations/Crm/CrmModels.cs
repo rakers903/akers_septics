@@ -56,3 +56,18 @@ public sealed record CrmContract(
     string Status);
 
 public sealed record CrmAvailabilitySlot(DateTimeOffset WindowStart, DateTimeOffset WindowEnd, string? TechnicianId);
+
+/// <summary>
+/// Request to mirror a two-way text message onto the customer's Zoho CRM
+/// record as a note/activity — history/reporting copy only, per
+/// Features/06-two-way-texting-compliance/02-inbox-logging.md ("texts appear
+/// in Zoho CRM on the customer record"; the live working thread is the
+/// staff Blazor inbox, not this log). Looked up by <see cref="CustomerPhone"/>
+/// since the texting inbox has no direct Zoho record id for an arbitrary
+/// inbound number until one is matched.
+/// </summary>
+public sealed record CrmTextMessageLog(
+    string CustomerPhone,
+    string Direction,
+    string Body,
+    DateTimeOffset SentAt);

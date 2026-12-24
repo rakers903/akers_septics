@@ -1,4 +1,5 @@
 using AkersSeptics.Core.Leads;
+using AkersSeptics.Core.Texting;
 using AkersSeptics.Core.Webhooks;
 using Microsoft.Extensions.Logging;
 
@@ -97,7 +98,43 @@ public static class WebhookEndpoints
                 return Results.Ok(new { status = "duplicate-ignored" });
             }
 
-            // TODO (Feature 06): update message delivery status in the message log.
+            // Delivery-status callback only (message already recorded by
+            // TextingService.SendReplyAsync at send time) — no further
+            // action needed beyond de-duplication above. A future slice
+            // could persist Status onto the TextMessage row for a
+            // delivered/undelivered indicator in the inbox UI.
+            return Results.Ok(new { status = "accepted" });
+        }).DisableAntiforgery();
+
+        // Twilio's inbound-SMS webhook (configured on the business's Twilio
+        // number as the "A message comes in" callback) — not to be confused
+        // with /sms-status above, which is the *outbound* delivery-receipt
+        // callback. Twilio posts this as application/x-www-form-urlencoded,
+        // not JSON, so the handler reads HttpRequest.Form directly rather
+        // than binding a JSON body.
+        group.MapPost("/sms-inbound", async (
+            HttpRequest request,
+            IWebhookEventStore store,
+            TextingService textingService,
+            CancellationToken ct) =>
+        {
+            var form = await request.ReadFormAsync(ct);
+            var messageSid = form["MessageSid"].ToString();
+            var fromPhone = form["From"].ToString();
+            var body = form["Body"].ToString();
+
+            if (string.IsNullOrEmpty(messageSid) || string.IsNullOrEmpty(fromPhone))
+            {
+                return Results.BadRequest(new { error = "Missing MessageSid/From" });
+            }
+
+            var isNew = await store.TryMarkProcessedAsync("sms-inbound", messageSid, ct);
+            if (!isNew)
+            {
+                return Results.Ok(new { status = "duplicate-ignored" });
+            }
+
+            await textingService.RecordInboundAsync(fromPhone, body, messageSid, ct);
             return Results.Ok(new { status = "accepted" });
         }).DisableAntiforgery();
 

@@ -213,6 +213,70 @@ public class ZohoCrmClient : ICrmClient
             },
             cancellationToken);
 
+    /// <summary>
+    /// Logs a text message as a Note on the customer's Zoho CRM record —
+    /// history/reporting copy only (Features/06.02; the live working thread
+    /// is the staff Blazor inbox, not Zoho). Zoho's "Search Records" API
+    /// (<c>GET Contacts/search?phone=...</c>, falling back to
+    /// <c>GET Leads/search?phone=...</c>) is used to resolve a phone number
+    /// to a record id, then <c>POST &lt;Module&gt;/{id}/Notes</c> attaches the
+    /// note. This exact shape is unconfirmed against a live sandbox (unlike
+    /// Contacts/Leads/FSM above) — same caveat as <see cref="CreateOrUpdateContractAsync"/>.
+    /// Fails soft (never throws) if no matching record is found, since an
+    /// unmatched inbound number from a brand-new customer is an expected,
+    /// non-error case, not a write failure to retry.
+    /// </summary>
+    public async Task<CrmWriteResult> LogTextMessageAsync(CrmTextMessageLog log, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var match = await SearchByPhoneAsync("Contacts", log.CustomerPhone, cancellationToken)
+                ?? await SearchByPhoneAsync("Leads", log.CustomerPhone, cancellationToken);
+
+            if (match is null)
+            {
+                return CrmWriteResult.Ok(string.Empty);
+            }
+
+            var (module, recordId) = match.Value;
+            var note = new
+            {
+                data = new[]
+                {
+                    new
+                    {
+                        Note_Title = $"Text message ({log.Direction})",
+                        Note_Content = $"[{log.SentAt:yyyy-MM-dd HH:mm} UTC] {log.Direction}: {log.Body}",
+                        Parent_Id = recordId,
+                        se_module = module,
+                    },
+                },
+            };
+
+            return await PostAsync("Notes", note, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Zoho CRM text-message logging failed for {Phone}", log.CustomerPhone);
+            return CrmWriteResult.Failed(ex.Message);
+        }
+    }
+
+    /// <summary>Resolves a phone number to a record id within <paramref name="module"/> ("Contacts" or "Leads"), or null if no match is found.</summary>
+    private async Task<(string Module, string RecordId)?> SearchByPhoneAsync(string module, string phone, CancellationToken cancellationToken)
+    {
+        var response = await _httpClient.GetAsync($"{module}/search?phone={Uri.EscapeDataString(phone)}", cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        using var doc = JsonDocument.Parse(body);
+        var id = ExtractCreatedId(doc.RootElement, module);
+        return string.IsNullOrEmpty(id) ? null : (module, id);
+    }
+
     public async Task<IReadOnlyList<CrmAvailabilitySlot>> GetAvailabilityAsync(
         string serviceAreaZip,
         DateOnly from,

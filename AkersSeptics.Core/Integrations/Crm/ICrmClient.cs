@@ -22,4 +22,12 @@ public interface ICrmClient
         DateOnly from,
         DateOnly to,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Logs a two-way text message as a note/activity on the customer's CRM
+    /// record (history/reporting copy — Features/06.02's secondary logging
+    /// requirement, not the live working thread, which is the staff Blazor
+    /// inbox).
+    /// </summary>
+    Task<CrmWriteResult> LogTextMessageAsync(CrmTextMessageLog log, CancellationToken cancellationToken = default);
 }

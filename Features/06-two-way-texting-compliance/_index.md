@@ -22,8 +22,8 @@ exists in the Blazor inbox.
 
 ## Full Acceptance Criteria (source of truth; split across sub-features in this folder)
 
-- [ ] "Text us" button opens the native SMS app to the business number on mobile.
-- [ ] Inbound/outbound texts are logged to the customer's Zoho CRM record (history/reporting only) and to a staff-only Blazor inbox with live updates via SignalR, assign/resolve, canned replies, and a system-record sidebar, with role-based access (dispatch/office/owner) — the Blazor inbox is required since Zoho has no comparable texting product.
+- [x] "Text us" button opens the native SMS app to the business number on mobile.
+- [x] Inbound/outbound texts are logged to the customer's Zoho CRM record (history/reporting only) and to a staff-only Blazor inbox with live updates via SignalR, assign/resolve, canned replies, and a system-record sidebar, with role-based access (dispatch/office/owner) — the Blazor inbox is required since Zoho has no comparable texting product.
 - [ ] After-hours auto-reply sends emergency instructions; appointment reminders and estimator/scheduler events post into the same thread for staff context.
 - [ ] Express written consent checkbox present on every form that can lead to texting (program name, frequency, "msg and data rates may apply," STOP/HELP language) — reuses consent capture from `03-lead-capture-consent-outbox.md`.
 - [ ] STOP is honored immediately across all systems (site, Zoho, SMS provider); consent/revocation records store timestamp and source.
