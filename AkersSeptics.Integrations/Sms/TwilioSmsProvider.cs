@@ -49,7 +49,15 @@ public class TwilioSmsProvider : ISmsProvider
                 }),
             };
 
-            var credentials = Convert.ToBase64String(Encoding.ASCII.GetBytes($"{_options.AccountSid}:{_options.AuthToken}"));
+            // Prefer the API Key pair (SK.../secret) when configured — Twilio's
+            // recommended credential for anything beyond ad-hoc testing, since
+            // it can be revoked independently without rotating the whole
+            // account's Auth Token. Falls back to AccountSid:AuthToken so
+            // existing/legacy configuration keeps working unchanged.
+            var authPair = !string.IsNullOrEmpty(_options.ApiKeySid)
+                ? $"{_options.ApiKeySid}:{_options.ApiKeySecret}"
+                : $"{_options.AccountSid}:{_options.AuthToken}";
+            var credentials = Convert.ToBase64String(Encoding.ASCII.GetBytes(authPair));
             request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credentials);
 
             var response = await _httpClient.SendAsync(request, cancellationToken);
