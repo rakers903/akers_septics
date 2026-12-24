@@ -24,7 +24,17 @@ public partial class StaffInbox : IAsyncDisposable
         if (!_notAuthenticated)
         {
             await LoadCannedRepliesAsync();
-            await ConnectHubAsync();
+
+            // This page prerenders once on the server (InteractiveWebAssembly
+            // render mode) before the WASM runtime starts in the browser.
+            // A SignalR hub connection only makes sense once there's a real
+            // browser to host it, so skip it during that server-side pass —
+            // OperatingSystem.IsBrowser() is false during prerender and true
+            // once the WASM runtime takes over client-side.
+            if (OperatingSystem.IsBrowser())
+            {
+                await ConnectHubAsync();
+            }
         }
     }
 

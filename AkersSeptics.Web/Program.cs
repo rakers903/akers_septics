@@ -15,6 +15,7 @@ using AkersSeptics.Web.Scheduling;
 using AkersSeptics.Web.Texting;
 using AkersSeptics.Web.Webhooks;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,6 +24,32 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents();
+
+// InteractiveWebAssembly pages (Contact/Estimator/Schedule/Staff inbox/login)
+// prerender once on the server before the WASM runtime takes over in the
+// browser. That prerender pass runs with *this* project's DI container, not
+// AkersSeptics.Web.Client's — so it needs its own HttpClient with a
+// BaseAddress, or any relative Http.GetAsync("api/...") call during
+// prerendering throws "An invalid request URI was provided." regardless of
+// which host/port the browser used to reach the site. The staff-only
+// endpoints also require the browser's auth cookie to be forwarded on this
+// internal server-side call, or the prerender pass hits the request
+// anonymously, gets redirected to /staff/login, and the WASM code throws
+// trying to JSON-parse the returned login-page HTML.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped(sp =>
+{
+    var navigationManager = sp.GetRequiredService<NavigationManager>();
+    var httpClient = new HttpClient { BaseAddress = new Uri(navigationManager.BaseUri) };
+
+    var cookieHeader = sp.GetRequiredService<IHttpContextAccessor>().HttpContext?.Request.Headers.Cookie;
+    if (!string.IsNullOrEmpty(cookieHeader))
+    {
+        httpClient.DefaultRequestHeaders.Add("Cookie", cookieHeader.ToString());
+    }
+
+    return httpClient;
+});
 
 // Website database (not the system of record — see AppDbContext summary).
 builder.Services.AddDbContext<AppDbContext>(options =>

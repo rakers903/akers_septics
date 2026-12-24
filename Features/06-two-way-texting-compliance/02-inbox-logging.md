@@ -27,6 +27,7 @@ As the office, I need every inbound/outbound text tied to the right customer rec
 - **Staff Blazor UI**: `/staff/login` and `/staff/inbox` (both `AkersSeptics.Web.Client`, interactive WebAssembly) — thread list, message thread, canned-reply picker, assign/resolve buttons, and the system-record sidebar.
 - Migration `AddStaffUsersAndTexting` adds `StaffUsers`, `TextThreads`, `TextMessages`, `CannedReplies`; applied against the local Postgres instance and confirmed via `dotnet ef database update`.
 - Covered by 133 total passing tests (`dotnet test Site.slnx`), including new `TextingServiceTests`, `EfTextingStoreTests`, `EfSystemRecordLookupTests`, `PasswordHasherTests`, and `CrmLogTextMessageHandlerTests`.
+- **Prerendering fixes (found during manual LAN testing):** `/staff/login` and `/staff/inbox` use `@rendermode InteractiveWebAssembly`, which prerenders once server-side before the WASM runtime starts in the browser. `StaffInbox.OnInitializedAsync` calls `Http.GetAsync`/connects a SignalR hub, both of which ran during that server-side pass and threw. Fixed by (1) registering a scoped server-side `HttpClient` in `AkersSeptics.Web/Program.cs` keyed off `NavigationManager.BaseUri` with the request's auth cookie forwarded, and (2) guarding `ConnectHubAsync()` with `OperatingSystem.IsBrowser()` so the hub connection only starts once the WASM runtime is live. Also fixed `ZohoCrmClient.SearchByPhoneAsync` to fail soft on Zoho's `204 No Content` ("no match") response instead of throwing.
 
 ## Out of Scope / Guardrails
 

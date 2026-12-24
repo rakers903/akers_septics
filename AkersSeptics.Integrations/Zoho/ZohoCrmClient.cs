@@ -262,7 +262,15 @@ public class ZohoCrmClient : ICrmClient
         }
     }
 
-    /// <summary>Resolves a phone number to a record id within <paramref name="module"/> ("Contacts" or "Leads"), or null if no match is found.</summary>
+    /// <summary>
+    /// Resolves a phone number to a record id within <paramref name="module"/>
+    /// ("Contacts" or "Leads"), or null if no match is found. Treats a 204 (no
+    /// content — Zoho's documented "no records found" response for search
+    /// endpoints), an empty body, or an unparseable body all as "no match"
+    /// rather than throwing, since "this phone number isn't in Zoho yet" is
+    /// an expected outcome for a first-time texter, not a write failure that
+    /// should retry.
+    /// </summary>
     private async Task<(string Module, string RecordId)?> SearchByPhoneAsync(string module, string phone, CancellationToken cancellationToken)
     {
         var response = await _httpClient.GetAsync($"{module}/search?phone={Uri.EscapeDataString(phone)}", cancellationToken);
@@ -272,9 +280,22 @@ public class ZohoCrmClient : ICrmClient
         }
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        using var doc = JsonDocument.Parse(body);
-        var id = ExtractCreatedId(doc.RootElement, module);
-        return string.IsNullOrEmpty(id) ? null : (module, id);
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var id = ExtractCreatedId(doc.RootElement, module);
+            return string.IsNullOrEmpty(id) ? null : (module, id);
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Zoho CRM {Module} phone search returned an unparseable body; treating as no match", module);
+            return null;
+        }
     }
 
     public async Task<IReadOnlyList<CrmAvailabilitySlot>> GetAvailabilityAsync(
