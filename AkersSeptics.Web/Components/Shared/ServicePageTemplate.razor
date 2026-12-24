@@ -1,0 +1,86 @@
+@* Reusable service-page template.
+   Per project_start_revised.md Section 2 / Site Map: every repair-type page
+   (spray heads, aerators, pumps, float switches, alarms, cracked pipes)
+   uses this same template: hero, signs-you-need-this, mini estimator slot,
+   what-affects-price, reviews, FAQ, local-area block.
+   Pure SSR component (no @rendermode) — content-only, fast, crawlable. *@
+
+<section class="service-hero">
+    <h1>@Title</h1>
+    @if (!string.IsNullOrWhiteSpace(Subtitle))
+    {
+        <p class="service-hero__subtitle">@Subtitle</p>
+    }
+</section>
+
+@if (SignsYouNeedThis is not null)
+{
+    <section class="service-section" aria-label="Signs you need this service">
+        <h2>Signs you need this</h2>
+        @SignsYouNeedThis
+    </section>
+}
+
+@if (MiniEstimator is not null)
+{
+    <section class="service-section card" aria-label="Instant estimate">
+        @MiniEstimator
+    </section>
+}
+
+@if (WhatAffectsPrice is not null)
+{
+    <section class="service-section" aria-label="What affects price">
+        <h2>What affects price</h2>
+        @WhatAffectsPrice
+    </section>
+}
+
+@if (Reviews is not null)
+{
+    <section class="service-section" aria-label="Reviews">
+        @Reviews
+    </section>
+}
+
+@if (Faq is not null)
+{
+    <section class="service-section" aria-label="Frequently asked questions">
+        <h2>FAQ</h2>
+        @Faq
+    </section>
+}
+
+@if (LocalAreaBlock is not null)
+{
+    <section class="service-section" aria-label="Service area">
+        @LocalAreaBlock
+    </section>
+}
+
+@code {
+    /// <summary>Page H1 — must be unique per page per SEO non-functional requirements.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    [Parameter]
+    public RenderFragment? SignsYouNeedThis { get; set; }
+
+    [Parameter]
+    public RenderFragment? MiniEstimator { get; set; }
+
+    [Parameter]
+    public RenderFragment? WhatAffectsPrice { get; set; }
+
+    [Parameter]
+    public RenderFragment? Reviews { get; set; }
+
+    [Parameter]
+    public RenderFragment? Faq { get; set; }
+
+    [Parameter]
+    public RenderFragment? LocalAreaBlock { get; set; }
+}

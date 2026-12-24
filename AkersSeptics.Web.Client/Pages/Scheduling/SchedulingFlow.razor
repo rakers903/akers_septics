@@ -1,0 +1,197 @@
+@* Online scheduling flow (Features/04-online-scheduling.md). Interactive
+   (WebAssembly) component: one question per screen, a SignalR-backed
+   ~10-minute slot hold to prevent double-booking, and a final booking POST
+   that lands locally even if Markate is unreachable. Code-behind in
+   SchedulingFlow.razor.cs. *@
+@namespace AkersSeptics.Web.Client.Scheduling
+@using Microsoft.AspNetCore.SignalR.Client
+@using AkersSeptics.Web.Client
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<div class="scheduling-flow">
+    @if (_step == Step.Confirmation && _bookingResult is { Success: true })
+    {
+        <section class="scheduling-flow__confirmation" role="status">
+            <h2>You're on the schedule</h2>
+            <p>@_bookingResult.ConfirmationMessage</p>
+            <p>We'll text a confirmation with a calendar download and reschedule/cancel links.</p>
+        </section>
+    }
+    else
+    {
+        <div class="scheduling-flow__progress" aria-label="@($"Step {(int)_step + 1} of 5")">Step @((int)_step + 1) of 5</div>
+
+        @switch (_step)
+        {
+            case Step.ServiceType:
+                <section class="scheduling-flow__step">
+                    <h2>What do you need?</h2>
+                    <div class="scheduling-flow__field">
+                        <label>
+                            <input type="radio" name="service-type" id="service-type-repair" checked="@(_model.ServiceType == "RepairDiagnostic")"
+                                   @onchange="@(() => _model.ServiceType = "RepairDiagnostic")" />
+                            Repair diagnostic visit
+                        </label>
+                        <label>
+                            <input type="radio" name="service-type" id="service-type-contract" checked="@(_model.ServiceType == "MaintenanceContractMeeting")"
+                                   @onchange="@(() => _model.ServiceType = "MaintenanceContractMeeting")" />
+                            Maintenance contract meeting
+                        </label>
+                    </div>
+                    <div class="scheduling-flow__field">
+                        <label>
+                            <input type="checkbox" id="is-emergency" @bind="_model.IsEmergency" />
+                            This is an active sewage backup or system failure (emergency)
+                        </label>
+                    </div>
+                    @if (_model.IsEmergency)
+                    {
+                        <p class="scheduling-flow__emergency" role="alert">
+                            For emergencies, please <a href="tel:@BusinessInfo.PhoneNumber">call us now</a> instead of scheduling online.
+                        </p>
+                    }
+                    else
+                    {
+                        <div class="scheduling-flow__field">
+                            <label for="description">Briefly describe the issue (optional)</label>
+                            <textarea id="description" @bind="_model.Description"></textarea>
+                        </div>
+                        <button type="button" class="btn btn-primary" @onclick="GoToAddress">Next</button>
+                    }
+                </section>
+                break;
+
+            case Step.Address:
+                <section class="scheduling-flow__step">
+                    <h2>Where is the service address?</h2>
+                    <div class="scheduling-flow__field">
+                        <label for="address">Street address</label>
+                        <input id="address" @bind="_model.Address" @bind:event="oninput" autocomplete="street-address" />
+                    </div>
+                    <div class="scheduling-flow__field">
+                        <label for="zip">ZIP code</label>
+                        <input id="zip" @bind="_model.ServiceAreaZip" @bind:event="oninput" inputmode="numeric" autocomplete="postal-code" />
+                    </div>
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.ServiceType)">Back</button>
+                    <button type="button" class="btn btn-primary" @onclick="GoToAccess"
+                            disabled="@(string.IsNullOrWhiteSpace(_model.Address) || string.IsNullOrWhiteSpace(_model.ServiceAreaZip))">
+                        Next
+                    </button>
+                </section>
+                break;
+
+            case Step.Access:
+                <section class="scheduling-flow__step">
+                    <h2>Access details (optional)</h2>
+                    <div class="scheduling-flow__field">
+                        <label for="lid-location">Where is the lid or control panel?</label>
+                        <input id="lid-location" @bind="_model.LidOrPanelLocation" />
+                    </div>
+                    <div class="scheduling-flow__field">
+                        <label for="gate-code">Gate code</label>
+                        <input id="gate-code" @bind="_model.GateCode" />
+                    </div>
+                    <div class="scheduling-flow__field">
+                        <label><input type="checkbox" @bind="_model.HasPets" /> Pets on the property</label>
+                    </div>
+                    <div class="scheduling-flow__field">
+                        <label for="parking-notes">Parking notes</label>
+                        <input id="parking-notes" @bind="_model.ParkingNotes" />
+                    </div>
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.Address)">Back</button>
+                    <button type="button" class="btn btn-primary" @onclick="GoToTimeAsync">Next</button>
+                </section>
+                break;
+
+            case Step.Time:
+                <section class="scheduling-flow__step">
+                    <h2>Pick a time window</h2>
+                    @if (_loadingAvailability)
+                    {
+                        <p>Loading availability…</p>
+                    }
+                    else if (_availableSlots.Count == 0)
+                    {
+                        <p>No windows shown yet — pick a preferred date and time, and the office will confirm your exact window.</p>
+                        <div class="scheduling-flow__field">
+                            <label for="fallback-date">Preferred date</label>
+                            <input id="fallback-date" type="date" @bind="_fallbackDate" />
+                        </div>
+                        <div class="scheduling-flow__field">
+                            <label for="fallback-time">Preferred time</label>
+                            <select id="fallback-time" @bind="_fallbackTimeWindow">
+                                @foreach (var window in FallbackTimeWindows)
+                                {
+                                    <option value="@window.Key">@window.Value.Label</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    else
+                    {
+                        <ul class="scheduling-flow__slots">
+                            @foreach (var slot in _availableSlots)
+                            {
+                                <li>
+                                    <button type="button" class="btn @(IsSelected(slot) ? "btn-primary" : "btn-outline")"
+                                            disabled="@IsHeldByOther(slot)"
+                                            @onclick="@(() => HoldSlotAsync(slot))">
+                                        @slot.WindowStart.ToString("ddd M/d h:mm tt") – @slot.WindowEnd.ToString("h:mm tt")
+                                        @(IsHeldByOther(slot) ? " (just taken)" : "")
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    @if (!string.IsNullOrEmpty(_holdError))
+                    {
+                        <p class="scheduling-flow__error" role="alert">@_holdError</p>
+                    }
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.Access)">Back</button>
+                    <button type="button" class="btn btn-primary" @onclick="@(() => _step = Step.Contact)"
+                            disabled="@(!_holdId.HasValue && _availableSlots.Count > 0)">
+                        Next
+                    </button>
+                </section>
+                break;
+
+            case Step.Contact:
+                <section class="scheduling-flow__step">
+                    <h2>Your contact info</h2>
+                    <div class="scheduling-flow__field">
+                        <label for="sched-name">Name</label>
+                        <input id="sched-name" @bind="_model.Name" />
+                    </div>
+                    <div class="scheduling-flow__field">
+                        <label for="sched-phone">Phone</label>
+                        <input id="sched-phone" @bind="_model.Phone" type="tel" />
+                    </div>
+                    <div class="scheduling-flow__field">
+                        <label for="sched-email">Email (optional)</label>
+                        <input id="sched-email" @bind="_model.Email" type="email" />
+                    </div>
+                    <div class="scheduling-flow__field scheduling-flow__field--checkbox">
+                        <label>
+                            <input type="checkbox" id="sched-sms-consent" @bind="_model.SmsConsentGiven" />
+                            <span>@ConsentText</span>
+                        </label>
+                    </div>
+                    @if (_bookingResult is { Success: false } && _bookingResult.ValidationErrors.Count > 0)
+                    {
+                        <ul class="scheduling-flow__errors" role="alert">
+                            @foreach (var error in _bookingResult.ValidationErrors)
+                            {
+                                <li>@error</li>
+                            }
+                        </ul>
+                    }
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.Time)">Back</button>
+                    <button type="button" class="btn btn-primary" disabled="@_submitting" @onclick="SubmitBookingAsync">
+                        @(_submitting ? "Booking..." : "Confirm booking")
+                    </button>
+                </section>
+                break;
+        }
+    }
+</div>

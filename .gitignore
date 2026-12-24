@@ -1,0 +1,21 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+
+# Visual Studio / Rider
+.vs/
+.idea/
+
+# Test and coverage output
+TestResults/
+coverage/
+
+# User secrets are stored outside the repo by design (dotnet user-secrets),
+# but just in case any local override files are ever added:
+appsettings.*.local.json
+secrets.json
+
+# Local run logs and stray redirect artifacts
+run*.log
+nul

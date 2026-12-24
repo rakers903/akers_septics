@@ -1,0 +1,112 @@
+/*
+  Design tokens for Akers Septics.
+  Source: project_start_revised.md, Section 5 (Design System), carried over
+  from project_start.md with no changes to the token values.
+  WCAG AA contrast verified for text/buttons against --surface and --wash.
+*/
+
+:root {
+    --brand: #1E6B4F;      /* Deep green: primary buttons, accents */
+    --brand-ink: #FFFFFF;  /* Text color on top of --brand */
+    --ink: #1F2328;        /* Charcoal: text, headers */
+    --surface: #FFFFFF;    /* White: cards */
+    --wash: #F4F1EA;       /* Warm sand: section backgrounds */
+    --alert: #9A5B00;      /* Amber: emergency, high-end price factors */
+    --alert-surface: #FFF4E5;
+
+    --border: #D8D3C7;
+    --focus-ring: #0B4A8F;
+
+    --font-body-size: 18px; /* 18px body on mobile per design system */
+    --tap-target-min: 48px; /* minimum tap target size */
+
+    color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --brand: #3FA37C;
+        --brand-ink: #0B1210;
+        --ink: #F0F2F1;
+        --surface: #1B1F1D;
+        --wash: #14211C;
+        --alert: #E3A458;
+        --alert-surface: #2B1F0E;
+        --border: #3A3F3C;
+        --focus-ring: #7CB8FF;
+
+        color-scheme: dark;
+    }
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--wash);
+    color: var(--ink);
+    font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: var(--font-body-size);
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+}
+
+/* Reserve space below content so it never sits under the fixed sticky
+   action bar (Call | Text | Schedule) on mobile viewports. */
+body {
+    padding-bottom: 72px;
+}
+
+@media (min-width: 1024px) {
+    body {
+        padding-bottom: 0;
+    }
+}
+
+/* Mobile-first: design at 360px first, enhance upward. */
+* {
+    box-sizing: border-box;
+}
+
+a {
+    color: var(--brand);
+}
+
+:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+button, .btn, a.btn {
+    min-height: var(--tap-target-min);
+    min-width: var(--tap-target-min);
+    font-size: 1rem;
+    border-radius: 0.5rem;
+    border: none;
+    cursor: pointer;
+}
+
+.btn-primary {
+    background-color: var(--brand);
+    color: var(--brand-ink);
+}
+
+.btn-outline {
+    background-color: transparent;
+    color: var(--brand);
+    border: 2px solid var(--brand);
+}
+
+.card {
+    background-color: var(--surface);
+    border-radius: 0.75rem;
+    border: 1px solid var(--border);
+    padding: 1rem;
+}
+
+.alert-callout {
+    background-color: var(--alert-surface);
+    color: var(--alert);
+    border: 1px solid var(--alert);
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+}

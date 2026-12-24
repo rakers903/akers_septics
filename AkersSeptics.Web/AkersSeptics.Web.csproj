@@ -1,0 +1,27 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <UserSecretsId>ba26d906-9b19-4950-bee6-bb55e9544be3</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.9">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <ProjectReference Include="..\AkersSeptics.Web.Client\AkersSeptics.Web.Client.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AkersSeptics.Core\AkersSeptics.Core.csproj" />
+    <ProjectReference Include="..\AkersSeptics.Integrations\AkersSeptics.Integrations.csproj" />
+    <ProjectReference Include="..\AkersSeptics.Data\AkersSeptics.Data.csproj" />
+    <ProjectReference Include="..\AkersSeptics.Jobs\AkersSeptics.Jobs.csproj" />
+  </ItemGroup>
+
+</Project>

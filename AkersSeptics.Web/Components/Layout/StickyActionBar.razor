@@ -1,0 +1,19 @@
+@* Sticky bottom Call | Text | Schedule bar.
+   Intentionally rendered with NO @rendermode so it is pure static SSR:
+   per project_start_revised.md Section 5 (edge cases), this bar must remain
+   visible even if the WebAssembly interactive island fails to load. *@
+
+<nav class="sticky-action-bar" aria-label="Quick contact actions">
+    <a class="sticky-action-bar__item" href="tel:@BusinessInfo.PhoneNumber">
+        <span class="sticky-action-bar__icon" aria-hidden="true">📞</span>
+        <span>Call</span>
+    </a>
+    <a class="sticky-action-bar__item" href="sms:@BusinessInfo.PhoneNumber">
+        <span class="sticky-action-bar__icon" aria-hidden="true">💬</span>
+        <span>Text</span>
+    </a>
+    <a class="sticky-action-bar__item sticky-action-bar__item--primary" href="/schedule">
+        <span class="sticky-action-bar__icon" aria-hidden="true">📅</span>
+        <span>Schedule</span>
+    </a>
+</nav>

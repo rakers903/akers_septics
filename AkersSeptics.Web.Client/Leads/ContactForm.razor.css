@@ -1,0 +1,46 @@
+.contact-form__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-bottom: 1rem;
+}
+
+.contact-form__field--checkbox {
+    flex-direction: row;
+    align-items: flex-start;
+}
+
+.contact-form__field--checkbox label {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+}
+
+.contact-form__field input,
+.contact-form__field select,
+.contact-form__field textarea {
+    min-height: var(--tap-target-min, 48px);
+    padding: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    font-size: 1rem;
+}
+
+/* Honeypot: visually and from-screen-reader hidden, but still focusable
+   by automated form-fillers that ignore CSS, which is the point. */
+.contact-form__honeypot {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.contact-form__confirmation {
+    font-weight: 600;
+}
+
+.contact-form__errors {
+    color: #e50000;
+}

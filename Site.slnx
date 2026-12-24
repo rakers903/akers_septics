@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="AkersSeptics.Core/AkersSeptics.Core.csproj" />
+  <Project Path="AkersSeptics.Data/AkersSeptics.Data.csproj" />
+  <Project Path="AkersSeptics.Integrations/AkersSeptics.Integrations.csproj" />
+  <Project Path="AkersSeptics.Jobs/AkersSeptics.Jobs.csproj" />
+  <Project Path="AkersSeptics.Tests/AkersSeptics.Tests.csproj" />
+  <Project Path="AkersSeptics.Web.Client/AkersSeptics.Web.Client.csproj" />
+  <Project Path="AkersSeptics.Web/AkersSeptics.Web.csproj" />
+</Solution>

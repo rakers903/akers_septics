@@ -1,0 +1,49 @@
+.scheduling-flow__progress {
+    font-weight: 600;
+    color: var(--brand);
+    margin-bottom: 0.75rem;
+}
+
+.scheduling-flow__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-bottom: 1rem;
+}
+
+.scheduling-flow__field--checkbox {
+    flex-direction: row;
+    align-items: flex-start;
+}
+
+.scheduling-flow__field input,
+.scheduling-flow__field textarea,
+.scheduling-flow__field select {
+    min-height: var(--tap-target-min);
+    padding: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    font-size: 1rem;
+}
+
+.scheduling-flow__slots {
+    list-style: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.scheduling-flow__emergency,
+.scheduling-flow__error {
+    color: var(--alert);
+    font-weight: 600;
+}
+
+.scheduling-flow__errors {
+    color: var(--alert);
+}
+
+.scheduling-flow__confirmation {
+    text-align: center;
+}

@@ -1,0 +1,263 @@
+@* Repair estimator flow (Features/05-repair-estimator-rules-engine/
+   02-estimator-flow-ui.md). Interactive (WebAssembly) component: one
+   question per screen, every question accepts "I don't know" (which
+   widens the range rather than forcing a guess), and the live range is
+   recomputed from the rules engine after every answer. Code-behind in
+   EstimatorFlow.razor.cs. Result-screen rendering (range bar, high/low
+   explainers, disclaimer) is built in sub-feature 03; the action buttons
+   ("Book this visit," "Text me this estimate," "Call us.") and saving the
+   estimate to Markate (via the lead outbox) are built in sub-feature 04. *@
+@using AkersSeptics.Web.Client
+@inject HttpClient Http
+
+<div class="estimator-flow">
+    @if (_step == Step.Done)
+    {
+        <section class="estimator-flow__done" role="status">
+            <h2>Here's your estimate</h2>
+            @if (_liveEstimate is { Success: true } result)
+            {
+                <p class="estimator-flow__range">@result.Low.ToString("C0") – @result.High.ToString("C0")</p>
+
+                @* Range bar with a marker for the most common outcome. In the
+                   absence of real outcome-distribution data, the midpoint of
+                   the computed range is used as the "most common outcome"
+                   marker — a reasonable approximation until real invoice
+                   data is available to refine it (see "Estimator pricing
+                   governance" in project_start_revised.md Section 6). *@
+                <div class="estimator-flow__range-bar" role="img"
+                     aria-label="@($"Price range {result.Low:C0} to {result.High:C0}, most common outcome around {MidpointOf(result):C0}")">
+                    <div class="estimator-flow__range-bar-track">
+                        <div class="estimator-flow__range-bar-marker" style="left: 50%;" title="Most common outcome: @MidpointOf(result).ToString("C0")"></div>
+                    </div>
+                    <div class="estimator-flow__range-bar-labels">
+                        <span>@result.Low.ToString("C0")</span>
+                        <span>Most common: @MidpointOf(result).ToString("C0")</span>
+                        <span>@result.High.ToString("C0")</span>
+                    </div>
+                </div>
+
+                var highFactors = result.AppliedModifiers.Where(m => m.HighDelta > 0).ToList();
+                <div class="estimator-flow__factors estimator-flow__factors--high">
+                    <h3>What could push your price toward the high end</h3>
+                    @if (highFactors.Count > 0)
+                    {
+                        <ul>
+                            @foreach (var factor in highFactors)
+                            {
+                                <li>
+                                    <span class="estimator-flow__factor-amount">+@factor.HighDelta.ToString("C0")</span>
+                                    <span class="estimator-flow__factor-reason">@factor.Reason</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        <p>Nothing you've told us so far pushes the price above the base range.</p>
+                    }
+                </div>
+
+                <div class="estimator-flow__factors estimator-flow__factors--low">
+                    <h3>What could keep it near the low end</h3>
+                    <p>
+                        If none of the factors above apply once a technician looks at it —
+                        easy access, a single straightforward fix, and no extra wear from how
+                        long the issue has gone on — your price is likely to land near the
+                        low end of this range.
+                    </p>
+                </div>
+
+                <p class="estimator-flow__disclaimer" role="note">
+                    This range isn't final. A technician confirms the actual price on-site
+                    before any work starts, and work only begins after you approve it.
+                </p>
+
+                @* Action buttons + inline contact capture
+                   (Features/05-repair-estimator-rules-engine/04-lead-outbox-integration.md).
+                   "Book this visit" hands off to the online scheduler; "Text me this
+                   estimate" and "Call us" are handled inline/via tel: link. *@
+                @if (_leadResult is { Success: true })
+                {
+                    <p class="estimator-flow__lead-confirmation" role="status">@_leadResult.ConfirmationMessage</p>
+                }
+                else
+                {
+                    <div class="estimator-flow__actions">
+                        <a class="btn btn-primary" href="/schedule">Book this visit</a>
+                        <a class="btn btn-outline" href="tel:@BusinessInfo.PhoneNumber">Call us</a>
+                        <button type="button" class="btn btn-outline" @onclick="@(() => _showTextMeForm = !_showTextMeForm)">
+                            Text me this estimate
+                        </button>
+                    </div>
+
+                    @if (_showTextMeForm)
+                    {
+                        <div class="estimator-flow__text-me-form">
+                            <div class="estimator-flow__field">
+                                <label for="estimator-lead-name">Name</label>
+                                <input id="estimator-lead-name" @bind="_leadName" @bind:event="oninput" />
+                            </div>
+                            <div class="estimator-flow__field">
+                                <label for="estimator-lead-phone">Phone</label>
+                                <input id="estimator-lead-phone" @bind="_leadPhone" @bind:event="oninput" type="tel" />
+                            </div>
+                            <div class="estimator-flow__field estimator-flow__field--checkbox">
+                                <label>
+                                    <input type="checkbox" id="estimator-lead-sms-consent" @bind="_leadSmsConsentGiven" />
+                                    <span>@ConsentText</span>
+                                </label>
+                            </div>
+                            @if (_leadResult is { Success: false } && _leadResult.ValidationErrors.Count > 0)
+                            {
+                                <ul class="estimator-flow__errors" role="alert">
+                                    @foreach (var error in _leadResult.ValidationErrors)
+                                    {
+                                        <li>@error</li>
+                                    }
+                                </ul>
+                            }
+                            <button type="button" class="btn btn-primary" disabled="@_submittingLead" @onclick="SendTextMeEstimateAsync">
+                                @(_submittingLead ? "Sending..." : "Send me this estimate")
+                            </button>
+                        </div>
+                    }
+                }
+            }
+            else if (_liveEstimate is { Success: false })
+            {
+                <p role="alert">@_liveEstimate.Error</p>
+            }
+            @if (!string.IsNullOrEmpty(_zipMessage))
+            {
+                <p class="estimator-flow__zip-message" role="alert">@_zipMessage</p>
+            }
+        </section>
+    }
+    else
+    {
+        <div class="estimator-flow__progress" aria-label="@($"Step {(int)_step + 1} of 7")">Step @((int)_step + 1) of 7</div>
+
+        @if (_liveEstimate is { Success: true })
+        {
+            <p class="estimator-flow__live-range" aria-live="polite">
+                Current estimate: @_liveEstimate.Low.ToString("C0") – @_liveEstimate.High.ToString("C0")
+            </p>
+        }
+
+        @switch (_step)
+        {
+            case Step.RepairType:
+                <section class="estimator-flow__step">
+                    <h2>What needs repair?</h2>
+                    <div class="estimator-flow__field">
+                        @foreach (var config in RepairTypeConfigs)
+                        {
+                            <label class="estimator-flow__option">
+                                <input type="radio" name="repair-type" id="@($"repair-type-{config.Value}")"
+                                       checked="@(_repairType == config.Value)"
+                                       @onchange="@(() => SelectRepairType(config.Value))" />
+                                @config.Label
+                            </label>
+                        }
+                    </div>
+                    <button type="button" class="btn btn-primary" disabled="@string.IsNullOrEmpty(_repairType)" @onclick="GoToNextFromRepairTypeAsync">Next</button>
+                </section>
+                break;
+
+            case Step.SystemBasics:
+                <section class="estimator-flow__step">
+                    <h2>Is this an aerobic septic system?</h2>
+                    <div class="estimator-flow__field">
+                        <label><input type="radio" name="system-basics" id="system-basics-yes" checked="@(_systemBasicsAnswer == TriState.Yes)" @onchange="@(() => _systemBasicsAnswer = TriState.Yes)" /> Yes</label>
+                        <label><input type="radio" name="system-basics" id="system-basics-no" checked="@(_systemBasicsAnswer == TriState.No)" @onchange="@(() => _systemBasicsAnswer = TriState.No)" /> No</label>
+                        <label><input type="radio" name="system-basics" id="system-basics-unknown" checked="@(_systemBasicsAnswer == TriState.DontKnow)" @onchange="@(() => _systemBasicsAnswer = TriState.DontKnow)" /> I don't know</label>
+                    </div>
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.RepairType)">Back</button>
+                    <button type="button" class="btn btn-primary" @onclick="GoToSymptomOrAccessAsync">Next</button>
+                </section>
+                break;
+
+            case Step.Symptom when SelectedConfig?.SymptomQuestion is { } symptomQuestion:
+                <section class="estimator-flow__step">
+                    <h2>@symptomQuestion</h2>
+                    <div class="estimator-flow__field">
+                        <label><input type="radio" name="symptom" id="symptom-yes" checked="@(_symptomAnswer == TriState.Yes)" @onchange="@(() => _symptomAnswer = TriState.Yes)" /> Yes</label>
+                        <label><input type="radio" name="symptom" id="symptom-no" checked="@(_symptomAnswer == TriState.No)" @onchange="@(() => _symptomAnswer = TriState.No)" /> No</label>
+                        <label><input type="radio" name="symptom" id="symptom-unknown" checked="@(_symptomAnswer == TriState.DontKnow)" @onchange="@(() => _symptomAnswer = TriState.DontKnow)" /> I don't know</label>
+                    </div>
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.SystemBasics)">Back</button>
+                    <button type="button" class="btn btn-primary" @onclick="GoToAccessOrDurationAsync">Next</button>
+                </section>
+                break;
+
+            case Step.Access when SelectedConfig?.AccessQuestion is { } accessQuestion:
+                <section class="estimator-flow__step">
+                    <h2>@accessQuestion</h2>
+                    <div class="estimator-flow__field">
+                        <label><input type="radio" name="access" id="access-yes" checked="@(_accessAnswer == TriState.Yes)" @onchange="@(() => _accessAnswer = TriState.Yes)" /> Yes</label>
+                        <label><input type="radio" name="access" id="access-no" checked="@(_accessAnswer == TriState.No)" @onchange="@(() => _accessAnswer = TriState.No)" /> No</label>
+                        <label><input type="radio" name="access" id="access-unknown" checked="@(_accessAnswer == TriState.DontKnow)" @onchange="@(() => _accessAnswer = TriState.DontKnow)" /> I don't know</label>
+                    </div>
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = SelectedConfig?.SymptomQuestion is not null ? Step.Symptom : Step.SystemBasics)">Back</button>
+                    <button type="button" class="btn btn-primary" @onclick="GoToDurationAsync">Next</button>
+                </section>
+                break;
+
+            case Step.Duration:
+                <section class="estimator-flow__step">
+                    <h2>How long has this been going on?</h2>
+                    <div class="estimator-flow__field">
+                        @foreach (var band in DurationBands)
+                        {
+                            <label>
+                                <input type="radio" name="duration" id="@($"duration-{band.Value}")"
+                                       checked="@(!_durationUnknown && _durationBand == band.Value)"
+                                       @onchange="@(() => { _durationUnknown = false; _durationBand = band.Value; })" />
+                                @band.Label
+                            </label>
+                        }
+                        <label>
+                            <input type="radio" name="duration" id="duration-unknown" checked="@_durationUnknown" @onchange="@(() => _durationUnknown = true)" /> I don't know
+                        </label>
+                    </div>
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = SelectedConfig?.AccessQuestion is not null ? Step.Access : (SelectedConfig?.SymptomQuestion is not null ? Step.Symptom : Step.SystemBasics))">Back</button>
+                    <button type="button" class="btn btn-primary" disabled="@(!_durationUnknown && string.IsNullOrEmpty(_durationBand))" @onclick="GoToZipAsync">Next</button>
+                </section>
+                break;
+
+            case Step.Zip:
+                <section class="estimator-flow__step">
+                    <h2>What's your ZIP code?</h2>
+                    <div class="estimator-flow__field">
+                        <label for="estimator-zip">ZIP code</label>
+                        <input id="estimator-zip" @bind="_zip" @bind:event="oninput" inputmode="numeric" autocomplete="postal-code" />
+                    </div>
+                    @if (!string.IsNullOrEmpty(_zipMessage))
+                    {
+                        <p class="estimator-flow__zip-message" role="alert">@_zipMessage</p>
+                    }
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.Duration)">Back</button>
+                    <button type="button" class="btn btn-primary" disabled="@string.IsNullOrWhiteSpace(_zip)" @onclick="GoToPhotoAsync">Next</button>
+                </section>
+                break;
+
+            case Step.Photo:
+                <section class="estimator-flow__step">
+                    <h2>Add a photo? (optional)</h2>
+                    <p>A photo of the issue can help us fine-tune your estimate.</p>
+                    <div class="estimator-flow__field">
+                        <InputFile OnChange="OnPhotoSelected" />
+                        @if (_photoFileName is not null)
+                        {
+                            <p>Attached: @_photoFileName</p>
+                        }
+                    </div>
+                    <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.Zip)">Back</button>
+                    <button type="button" class="btn btn-outline" @onclick="SkipPhoto">Skip</button>
+                    <button type="button" class="btn btn-primary" @onclick="GoToDone">See my estimate</button>
+                </section>
+                break;
+        }
+    }
+</div>

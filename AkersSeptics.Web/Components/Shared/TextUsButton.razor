@@ -1,0 +1,19 @@
+@* "Text us" deep link (Features/06-two-way-texting-compliance/01-text-us-deeplink-consent.md).
+   Pure SSR component (no @rendermode): on a mobile browser, an `sms:` link
+   opens the native SMS app addressed to the business number. The sticky
+   bottom bar hides at >=1024px (desktop), so pages that want a "text us"
+   call-to-action above the fold (Home, Contact) render this component
+   directly instead of relying on the sticky bar alone. *@
+
+<a class="text-us-button @CssClass" href="sms:@BusinessInfo.PhoneNumber">
+    @ChildContent
+</a>
+
+@code {
+    /// <summary>Extra CSS classes to apply (e.g. "btn btn-outline" to match surrounding button groups).</summary>
+    [Parameter]
+    public string CssClass { get; set; } = "btn btn-outline";
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

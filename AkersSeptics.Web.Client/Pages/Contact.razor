@@ -1,0 +1,21 @@
+@page "/contact"
+@rendermode InteractiveWebAssembly
+@using AkersSeptics.Web.Client
+
+<PageTitle>Contact Akers Septics</PageTitle>
+
+<section class="service-hero">
+    <h1>Contact us</h1>
+    <p class="service-hero__subtitle">
+        Tell us what's going on and we'll text or call you back. For sewage backups or
+        active system failures, call or text us 24/7 instead of using this form.
+    </p>
+    <div class="service-hero__actions">
+        <a class="btn btn-outline" href="tel:@BusinessInfo.PhoneNumber">Call us</a>
+        <a class="btn btn-outline" href="sms:@BusinessInfo.PhoneNumber">Text us</a>
+    </div>
+</section>
+
+<section class="service-section card" aria-label="Contact form">
+    <ContactForm />
+</section>

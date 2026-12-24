@@ -1,0 +1,120 @@
+using System.Threading.RateLimiting;
+using AkersSeptics.Core.Estimator;
+using AkersSeptics.Core.Leads;
+using AkersSeptics.Core.Scheduling;
+using AkersSeptics.Core.Webhooks;
+using AkersSeptics.Data;
+using AkersSeptics.Integrations;
+using AkersSeptics.Jobs;
+using AkersSeptics.Web.Components;
+using AkersSeptics.Web.Estimator;
+using AkersSeptics.Web.Leads;
+using AkersSeptics.Web.Scheduling;
+using AkersSeptics.Web.Webhooks;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Add services to the container.
+builder.Services.AddRazorComponents()
+    .AddInteractiveWebAssemblyComponents();
+
+// Website database (not the system of record — see AppDbContext summary).
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("AppDb")));
+
+builder.Services.AddScoped<IWebhookEventStore, EfWebhookEventStore>();
+
+// Markate/Twilio adapters behind ICrmClient/ISmsProvider/IPaymentProvider,
+// and the outbox retry/backoff/manual-review worker (Feature 02).
+builder.Services.AddMarkateIntegrations(builder.Configuration);
+builder.Services.AddOutboxProcessing();
+
+// Lead capture + consent (Feature 03): writes land locally first, the
+// Markate write is queued through the same outbox used by Feature 02.
+builder.Services.AddScoped<ILeadStore, EfLeadStore>();
+builder.Services.AddScoped<IConsentStore, EfConsentStore>();
+builder.Services.AddScoped<LeadSubmissionService>();
+
+// Online scheduling (Feature 04): slot holds over SignalR, service-area
+// validation, and bookings that land locally first with the Markate job
+// write queued through the outbox, same reliability pattern as Feature 03.
+builder.Services.AddSignalR();
+builder.Services.Configure<ServiceAreaOptions>(builder.Configuration.GetSection(ServiceAreaOptions.SectionName));
+builder.Services.Configure<SiteOptions>(builder.Configuration.GetSection(SiteOptions.SectionName));
+builder.Services.AddScoped<IAppointmentStore, EfAppointmentStore>();
+builder.Services.AddScoped<ISlotHoldStore, EfSlotHoldStore>();
+builder.Services.AddSingleton<IServiceAreaValidator, ServiceAreaValidator>();
+builder.Services.AddSingleton<ISlotHoldNotifier, SignalRSlotHoldNotifier>();
+builder.Services.AddScoped<SchedulingService>();
+
+// Repair estimator rules engine (Feature 05.01): owner-editable base
+// ranges/modifiers per repair type, read with no live Markate dependency —
+// repairs are priced the same regardless of contract/customer status.
+builder.Services.AddScoped<IEstimateRuleStore, EfEstimateRuleStore>();
+builder.Services.AddScoped<IEstimateStore, EfEstimateStore>();
+builder.Services.AddScoped<EstimatorEngine>();
+
+// Estimate lead/outbox integration (Feature 05.04): saves the completed
+// estimate and turns it into a lead (reusing Feature 03's validation,
+// consent, and outbox pipeline) once the customer shares contact info.
+builder.Services.AddScoped<EstimateLeadService>();
+
+// Basic bot protection on the lead-capture endpoint: 5 submissions per
+// minute per client IP, per Features/03's "rate limiting / bot protection" criterion.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("leads", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+});
+
+var app = builder.Build();
+
+// Apply any pending EF Core migrations on startup so the schema always
+// matches the compiled model (avoids drift like missing tables after a
+// new migration is added but not yet run against this environment's DB).
+using (var migrationScope = app.Services.CreateScope())
+{
+    var dbContext = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await dbContext.Database.MigrateAsync();
+    await EstimateRuleSeeder.SeedAsync(dbContext);
+}
+
+// Configure the HTTP request pipeline.
+if (app.Environment.IsDevelopment())
+{
+    app.UseWebAssemblyDebugging();
+}
+else
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
+    app.UseHsts();
+}
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseHttpsRedirection();
+
+app.UseAntiforgery();
+app.UseRateLimiter();
+
+app.MapWebhookEndpoints();
+app.MapLeadEndpoints();
+app.MapSchedulingEndpoints();
+app.MapEstimatorEndpoints();
+app.MapEstimateLeadEndpoints();
+app.MapHub<SchedulingHub>("/hubs/scheduling");
+
+app.MapStaticAssets();
+app.MapRazorComponents<App>()
+    .AddInteractiveWebAssemblyRenderMode()
+    .AddAdditionalAssemblies(typeof(AkersSeptics.Web.Client._Imports).Assembly);
+
+app.Run();

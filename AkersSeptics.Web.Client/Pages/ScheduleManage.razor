@@ -1,0 +1,55 @@
+@page "/schedule/manage/{ManageToken}"
+@rendermode InteractiveWebAssembly
+@using System.Net.Http.Json
+@inject HttpClient Http
+
+<PageTitle>Manage Your Appointment | Akers Septics</PageTitle>
+
+<section class="service-hero">
+    <h1>Manage your appointment</h1>
+</section>
+
+<section class="service-section card">
+    @if (_cancelled)
+    {
+        <p role="status">Your appointment has been cancelled. Call or text us if you'd like to rebook.</p>
+    }
+    else
+    {
+        <p>Need to cancel? This cannot be undone online — to reschedule instead, call or text us and we'll find a new time.</p>
+        <button type="button" class="btn btn-outline" disabled="@_submitting" @onclick="CancelAsync">
+            @(_submitting ? "Cancelling..." : "Cancel this appointment")
+        </button>
+        @if (_error is not null)
+        {
+            <p class="scheduling-flow__error" role="alert">@_error</p>
+        }
+    }
+</section>
+
+@code {
+    [Parameter]
+    public string ManageToken { get; set; } = string.Empty;
+
+    private bool _submitting;
+    private bool _cancelled;
+    private string? _error;
+
+    private async Task CancelAsync()
+    {
+        _submitting = true;
+        try
+        {
+            var response = await Http.PostAsync($"api/scheduling/manage/{ManageToken}/cancel", null);
+            _cancelled = response.IsSuccessStatusCode;
+            if (!_cancelled)
+            {
+                _error = "We couldn't find that appointment, or it's already cancelled.";
+            }
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+}
