@@ -11,7 +11,7 @@ I am building a marketing and conversion website for a residential **septic main
 - **Automatic Response** through text to customer when they schedule or text us first.
 - **Online scheduling** of repairs, diagnosing issues, or meetings about purchasing a maintenance service contracts.
 - **Price estimator** that returns a **range** (the real price depends on what the technician finds) and explains **why the price could land at the high end**.
-- **Online payments for service contracts only** (fixed price). Repair work is never paid up front through the site, because those prices are not fixed.
+- **Online payments for service contracts only** (fixed price) — **deferred post-v1**, not cancelled: blocked on the business's DBA/entity formation and business bank account, both required before any payment gateway can be verified/connected to Zoho Books (see `Features/docs/zoho-credential-retrofit-roadmap.md` Step 4). v1 ships a "request your maintenance contract" lead-capture flow instead (reuses the proven Contact-form → Zoho CRM lead pipeline); real self-serve checkout/payment resumes once the business entity + bank account exist. Repair work is never paid up front through the site, because those prices are not fixed.
 
 **What I want from AI help:** architecture review, Blazor component design, the Zoho integration layer, the estimator rules engine, SMS compliance, and code for individual features.
 
@@ -39,6 +39,6 @@ Every remaining feature is large enough that "do the next feature" would otherwi
 
 ## Action items before Feature 06/07 start
 
-1. Obtain real Zoho CRM/FSM/Books API documentation and credentials (OAuth client ID/secret/refresh token); replace the placeholder endpoint paths/payloads in `AkersSeptics.Integrations/Zoho/*.cs`.
-2. Confirm whether Zoho FSM availability is readable via API; flip `ZohoOptions.FsmAvailabilityApiAvailable` once confirmed. Zoho has no texting/SMS product, so `ISmsProvider` stays on `TwilioSmsProvider` regardless.
+1. ~~Obtain real Zoho CRM/FSM/Books API documentation and credentials (OAuth client ID/secret/refresh token); replace the placeholder endpoint paths/payloads in `AkersSeptics.Integrations/Zoho/*.cs`.~~ Done for CRM (Contacts/Leads) and FSM (availability + the full Contact → Work Order → Service Appointment booking chain), confirmed via real site + real sandbox testing (`Features/docs/zoho-credential-retrofit-roadmap.md` Steps 1–2). Books (contracts/invoices/payments) is still placeholder and **deferred** (not blocking Feature 07 anymore) — the owner lacks the DBA/business bank account a real payment gateway requires; roadmap Step 4 picks back up once those exist. Feature 07 is rebuilt around a lead-capture flow for v1 instead (see that feature's `_index.md`).
+2. ~~Confirm whether Zoho FSM availability is readable via API; flip `ZohoOptions.FsmAvailabilityApiAvailable` once confirmed.~~ Confirmed: with `Zoho:FsmAvailabilityApiAvailable`/`FsmTerritoryId` set to real values locally (via user-secrets, not committed — `appsettings.json`'s checked-in default stays `false` as a safe placeholder), a real booking was completed end-to-end through the site against the real sandbox on 2026-12-24 (see `zoho-timezone-bug-PAUSED.md`). Zoho has no texting/SMS product, so `ISmsProvider` stays on `TwilioSmsProvider` regardless.
 3. Register for A2P 10DLC now regardless of the texting-provider decision, per the PRD's Phase 0 rollout guidance, since carrier approval can take 2–4 weeks.

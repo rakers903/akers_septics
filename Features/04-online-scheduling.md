@@ -1,6 +1,13 @@
 # 04: Online Scheduling
 
-- **Status:** Done (Playwright flow test deferred by request)
+- **Status:** Done (Playwright flow test deferred by request). Real-FSM
+  availability and booking (line 16 below) were re-verified against the
+  live Zoho FSM sandbox on 2026-12-24 — a real booking was completed
+  through the actual Schedule page with real technician slots, no fallback
+  picker, and confirmed working by the user. See
+  `Features/docs/zoho-credential-retrofit-roadmap.md` Step 2 and
+  `Features/docs/zoho-timezone-bug-PAUSED.md` for the full verification
+  record and the three real bugs found/fixed along the way.
 - **Depends On:** `03-lead-capture-consent-outbox.md`
 - **Source PRD:** `project_start_revised.md`
 

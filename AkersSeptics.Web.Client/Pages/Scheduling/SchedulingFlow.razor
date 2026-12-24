@@ -106,27 +106,31 @@
 
             case Step.Time:
                 <section class="scheduling-flow__step">
-                    <h2>Pick a time window</h2>
-                    @if (_loadingAvailability)
+                    <h2>Pick a date and time</h2>
+                    <div class="scheduling-flow__field">
+                        <label for="schedule-date">Date</label>
+                        <input id="schedule-date" type="date"
+                               min="@MinSelectableDate.ToString("yyyy-MM-dd")"
+                               max="@MaxSelectableDate.ToString("yyyy-MM-dd")"
+                               value="@(_selectedDate?.ToString("yyyy-MM-dd"))"
+                               @onchange="OnDateSelectedAsync" />
+                    </div>
+                    @if (_selectedDate is null)
                     {
-                        <p>Loading availability…</p>
+                        <p>Pick a date above to see available times.</p>
+                    }
+                    else if (_loadingAvailability)
+                    {
+                        <p>Loading available times…</p>
+                    }
+                    else if (!string.IsNullOrEmpty(_availabilityError))
+                    {
+                        <p class="scheduling-flow__error" role="alert">@_availabilityError</p>
+                        <button type="button" class="btn btn-outline" @onclick="RetryLoadAvailabilityAsync">Retry</button>
                     }
                     else if (_availableSlots.Count == 0)
                     {
-                        <p>No windows shown yet — pick a preferred date and time, and the office will confirm your exact window.</p>
-                        <div class="scheduling-flow__field">
-                            <label for="fallback-date">Preferred date</label>
-                            <input id="fallback-date" type="date" @bind="_fallbackDate" />
-                        </div>
-                        <div class="scheduling-flow__field">
-                            <label for="fallback-time">Preferred time</label>
-                            <select id="fallback-time" @bind="_fallbackTimeWindow">
-                                @foreach (var window in FallbackTimeWindows)
-                                {
-                                    <option value="@window.Key">@window.Value.Label</option>
-                                }
-                            </select>
-                        </div>
+                        <p>No times available that day — please pick another date, or <a href="tel:@BusinessInfo.PhoneNumber">call us</a> if you need something sooner.</p>
                     }
                     else
                     {
@@ -137,7 +141,7 @@
                                     <button type="button" class="btn @(IsSelected(slot) ? "btn-primary" : "btn-outline")"
                                             disabled="@IsHeldByOther(slot)"
                                             @onclick="@(() => HoldSlotAsync(slot))">
-                                        @slot.WindowStart.ToString("ddd M/d h:mm tt") – @slot.WindowEnd.ToString("h:mm tt")
+                                        @slot.WindowStart.ToString("h:mm tt") – @slot.WindowEnd.ToString("h:mm tt")
                                         @(IsHeldByOther(slot) ? " (just taken)" : "")
                                     </button>
                                 </li>
@@ -150,7 +154,7 @@
                     }
                     <button type="button" class="btn btn-outline" @onclick="@(() => _step = Step.Access)">Back</button>
                     <button type="button" class="btn btn-primary" @onclick="@(() => _step = Step.Contact)"
-                            disabled="@(!_holdId.HasValue && _availableSlots.Count > 0)">
+                            disabled="@(!_holdId.HasValue)">
                         Next
                     </button>
                 </section>

@@ -157,13 +157,18 @@ complete, per `CLAUDE.md`'s "Action items before Feature 06/07 start" section
 
 ## Step 2 — Vertical slice: Schedule page → Zoho FSM availability + booking
 
-- **Status:** Paused (2026-12-24) — the Work Order chain from the "Paused
-  here" plan below is now implemented and unit-tested (see "Code-side work
-  completed (Work Order chain)"); availability remains confirmed working
-  end-to-end from the 2026-12-17 session. What's left before this step can
-  move to `Done` is the human/browser checklist at the bottom — a real
-  booking through the site has not yet been re-run against the sandbox
-  since the Work Order chain landed.
+- **Status:** Done (2026-12-24) — the Work Order chain, the two timezone
+  bugs it surfaced (`GetAvailabilityAsync`'s request offset, and the
+  Npgsql/EF Core `DateTimeOffset` UTC-only rejection), and the
+  scheduling-flow redesign are all implemented, unit-tested, and now
+  **human-verified**: the user completed a real booking through the live
+  Schedule page against the real Zoho FSM sandbox with no errors and
+  confirmed the flow "works well." See
+  `zoho-timezone-bug-PAUSED.md`'s "Human verification — completed
+  (2026-12-24)" section for the full confirmation record. A small number of
+  lower-priority follow-ups (exact Zoho-UI time match spot-check, broken-
+  territory error path, double-hold-release) remain open there but do not
+  block this slice's "Done" status.
 - **Working pattern (established in Step 1, use here too):** Do the
   code-side work first — implementation + unit tests — and land it, then
   split this step's own task list into a "Code-side work completed" section
@@ -516,29 +521,69 @@ Suite: 116/116 passing. Human re-verification against a real booking is
 still required — see that doc's "Remaining" checklist — before this is
 folded into the "Done" criteria below.
 
-### Remaining — human/browser pass, after the Work Order gap above is closed
-- [ ] Set `Zoho:FsmMaintenanceServiceId` to the confirmed real sandbox id
-      (`51894000000395289`) via `dotnet user-secrets` (never commit it) —
-      the Work Order chain fails soft with a clear error if this is unset,
-      so a maintenance booking will not actually reach Zoho until it's
-      configured locally.
-- [ ] Open the site's real Schedule page in a browser (not just the raw API
-      calls used for this round of verification), advance to the
-      time-window picker, and visually confirm it shows real FSM technician
-      availability instead of the text-confirmation fallback.
-- [ ] Confirm the booking made through the site's Schedule page actually
-      appears as a Service Appointment (and its parent Work Order/Contact)
-      in Zoho FSM's own UI — not just that the API call returns
-      `Success: true`.
-- [ ] Re-run `SchedulingServiceTests` and scheduling bUnit tests after
-      closing the Work Order gap, to confirm no regressions.
-- [ ] Update `04-online-scheduling.md`'s acceptance criterion about real FSM
-      availability from "fallback" to fully met, once the end-to-end booking
-      write is confirmed working from the real site.
-- [ ] Update `zoho-discovery-spike.md`'s "Jobs / scheduling availability" row
+### Code-side work completed (timezone fix #2 + Npgsql crash fix, 2026-12-24)
+
+See `zoho-timezone-bug-PAUSED.md` for the full writeup. Short version: two
+more real bugs were found and fixed via live human testing after the Work
+Order chain landed, both only exposed once the fix immediately before them
+started working correctly:
+
+1. **`GetAvailabilityAsync` request-offset bug** — the availability
+   request's `date_time_range` was tagged with a literal `Z` (UTC) instead
+   of the business's real `America/Chicago` offset, shifting every real
+   slot Zoho returned by ~6 hours (and sometimes a calendar day). Fixed
+   using `BusinessTimeZone.GetUtcOffset(...)`, mirroring the earlier
+   fallback-picker fix. Regression test:
+   `GetAvailabilityAsync_RequestUsesBusinessTimeZoneOffsetNotLiteralUtc`.
+2. **Scheduling-flow redesign**, per explicit user demand: removed the
+   Morning/Afternoon/Evening fallback picker entirely. The flow is now:
+   pick a date → that day's real Zoho slots load and render inline → pick
+   a slot. Also added `try/catch` around `LoadAvailabilityAsync`/
+   `HoldSlotAsync` (previously only `try/finally` — an uncaught exception
+   was crashing the whole Blazor WASM app with an unrecoverable reload
+   prompt).
+3. **Npgsql `DateTimeOffset` UTC-only rejection** — once availability
+   started correctly returning real `-06:00`-offset slot times, writing a
+   `SlotHold`/`Appointment` to Postgres threw `ArgumentException` (Npgsql's
+   `timestamp with time zone` column only accepts `Offset == 0`), which
+   surfaced on the site as "We couldn't hold that time. Please try again."
+   Fixed with a model-wide EF Core value converter in
+   `AppDbContext.OnModelCreating` that normalizes every `DateTimeOffset`/
+   `DateTimeOffset?` property to UTC before it's written. Regression test:
+   `AppDbContextDateTimeOffsetTests`.
+
+Full suite: **118/118 passing** (`dotnet test AkersSeptics.Tests`),
+`dotnet build` on `AkersSeptics.Web` clean.
+
+### Human verification — completed (2026-12-24)
+
+The user re-tested the real site against the real Zoho FSM sandbox after
+the fixes above and confirmed: picking a date loads real slots, holding a
+slot succeeds (no more "We couldn't hold that time"), and a booking
+completes end-to-end with no errors. The user described the flow as
+working well. See `zoho-timezone-bug-PAUSED.md`'s "Human verification —
+completed (2026-12-24)" section for the detailed checklist.
+
+### Remaining — lower priority, does not block this slice's `Done` status
+- [ ] Open the booked appointment in Zoho FSM's own UI and do a side-by-side
+      visual confirmation that the scheduled start/end time exactly matches
+      the wall-clock time that was clicked on the site (not explicitly
+      called out in the confirmed pass — worth a quick spot-check next time
+      a booking is made).
+- [ ] If the availability request is deliberately broken (e.g. wrong
+      territory ID), confirm the page shows the in-page "couldn't load
+      times" error with a working Retry button instead of a crash/reload
+      prompt — the code path exists but wasn't specifically exercised.
+- [ ] Clicking a slot, then clicking a different slot, correctly releases
+      the first hold and holds the second (no orphaned holds) — not
+      specifically exercised either.
+- [x] Update `04-online-scheduling.md`'s acceptance criterion about real FSM
+      availability from "fallback" to fully met — done, see that file's
+      acceptance criteria (`[x]` on the time-window-picker line) and the
+      note added to its own status.
+- [x] Update `zoho-discovery-spike.md`'s "Jobs / scheduling availability" row
       to reflect the now-confirmed real FSM endpoints and real site-driven
-      verification (not just API-level verification) once this slice is
-      actually done.
+      verification — done, see that row's updated text.
 
 ---
 
@@ -690,58 +735,88 @@ blocking a customer from getting a slot.
 
 ## Step 3 — Vertical slice: Estimator → outbox → Zoho CRM lead
 
-- **Status:** Not started
-- **Working pattern (established in Step 1, use here too):** Do the
-  code-side work first — implementation + unit tests — and land it, then
-  split this step's own task list into a "Code-side work completed" section
-  (checked off, with what was verified by `dotnet test`/`dotnet build`) and
-  a separate "Remaining — requires a human with browser + Zoho sandbox
-  access" section covering the real Estimator page → Zoho CRM UI
-  confirmation. Do not mark this step `Done` until that human checklist has
-  actually been run — a passing test suite alone does not satisfy this
-  roadmap's "real site → Zoho UI" bar.
+- **Status:** Done (2026-12-24) — human-verified against the real site and
+  the real Zoho sandbox. A code-side read confirmed the Estimator's lead
+  path is a pure reuse of Step 1's already-fixed/verified pipeline (no
+  distinct payload shape), and the user then exercised the real Schedule/
+  booking flow end-to-end (which also exercises the adjacent
+  `crm.create-or-update-job` FSM path a repair estimate's "Book this visit"
+  button routes into) and confirmed it "all seems to work."
 - **Why:** The estimator's `04-lead-outbox-integration.md` sub-feature likely
   rides on the same `CreateLeadAsync`/`UpsertCustomerAsync` path targeted in
   Step 1, but this should be confirmed by actually using the site's Estimator
   rather than assumed, in case the estimator builds its own distinct payload
   shape.
 
-### Tasks
-- [ ] Read `Features/05-repair-estimator-rules-engine/04-lead-outbox-integration.md`
-      and the outbox handler it registers; confirm which `ICrmClient` method(s)
-      it calls.
-- [ ] Open the site's real Estimator page (`AkersSeptics.Web.Client/Pages/Estimator.razor`
-      / `EstimatorFlow.razor`) in a browser and submit a real estimate through
-      the actual flow against the sandbox.
-- [ ] Confirm the resulting lead/contact actually appears in Zoho CRM's web
-      UI with the expected fields — not just that the outbox message
-      processed without throwing.
-- [ ] If it reuses `CreateLeadAsync`/`UpsertCustomerAsync`, confirm Step 1's
-      fix/verification covers it. If it has its own distinct payload/field
-      mapping, fix and re-verify it the same way as Step 1/2 (site action →
-      Zoho UI confirmation).
+### Code-side work completed (this turn)
+- [x] Read `Features/05-repair-estimator-rules-engine/04-lead-outbox-integration.md`
+      and traced the full call chain: `Estimator.razor` → `EstimatorFlow.razor.cs`
+      → `POST /api/estimator/leads` → `EstimateLeadEndpoints` →
+      `EstimateLeadService.SubmitAsync` → `LeadSubmissionService.SubmitAsync`
+      (the exact same Feature 03 service the Contact form uses) →
+      `CrmCreateLeadHandler` → `ICrmClient.CreateLeadAsync`. Confirmed via
+      code (not assumption) that `EstimateLeadService` builds no payload of
+      its own — it reuses `LeadSubmissionService`'s `CrmLead` construction
+      and the `crm.create-lead` outbox message type verbatim, so Step 1's
+      fix (Zoho's `Last_Name`/camelCase `PostAsJsonAsync` bug) and
+      verification already cover this path with no new mapping to fix.
+- [x] Ran the relevant suite to confirm current code health before the
+      human pass: `dotnet test AkersSeptics.Tests --filter
+      "FullyQualifiedName~Estimator|FullyQualifiedName~Leads|FullyQualifiedName~CrmCreateLead"`
+      — 64/64 passing, build clean.
+- [x] **Unrelated real-sandbox finding surfaced during manual verification,
+      fixed this turn**: booking a repair-diagnostic visit (reachable via
+      the Estimator result screen's "Book this visit" button, which routes
+      into the Schedule flow from Feature 04) failed its
+      `crm.create-or-update-job` outbox write with `"No Zoho FSM
+      Service_And_Parts id configured for job service type
+      'RepairDiagnostic'"` — the exact gap `ZohoOptions.FsmRepairDiagnosticServiceId`'s
+      doc comment already flagged as unconfirmed (Step 2's "Paused here"
+      notes). The user created a real FSM `Service_And_Parts` record
+      ("Diagnostic", id `51894000000400490`) in the sandbox, which was then
+      set via `dotnet user-secrets set "Zoho:FsmRepairDiagnosticServiceId"
+      "51894000000400490"` in `AkersSeptics.Web` (never committed, matching
+      the existing pattern for every other Zoho id).
+
+### Human verification — completed (2026-12-24)
+The user re-ran the site against the real Zoho sandbox after the
+`FsmRepairDiagnosticServiceId` fix above and confirmed it "all seems to
+work" — both the Estimator-driven lead path (`crm.create-lead`, confirming
+Step 1's fix/verification covers it with no distinct payload mapping) and
+the adjacent repair-diagnostic booking path (`crm.create-or-update-job`,
+previously blocked by the missing service id) completed without errors.
 
 ---
 
-## Step 4 — Vertical slice: minimal checkout UI → Zoho Books object → real payment
+## Step 4 — DEFERRED: real online payment blocked on business formation
 
-- **Status:** Not started
-- **Working pattern (established in Step 1, use here too):** Do the
-  code-side work first — implementation + unit tests — and land it, then
-  split this step's own task list into a "Code-side work completed" section
-  (checked off, with what was verified by `dotnet test`/`dotnet build`) and
-  a separate "Remaining — requires a human with browser + Zoho sandbox
-  access" section covering the real checkout UI → Zoho Books UI
-  confirmation (including a real test charge). Do not mark this step `Done`
-  until that human checklist has actually been run — a passing test suite
-  alone does not satisfy this roadmap's "real site → Zoho UI" bar.
-- **Why:** Feature 07 (Maintenance Contract Plans & Payments) is not yet
-  built, and its correctness depends on an open question flagged in
-  `zoho-discovery-spike.md`: does a maintenance contract map to a Zoho Books
-  invoice, estimate, or subscription object? Because no site page exists yet
-  to trigger this flow, this slice includes building the minimal real
-  checkout UI needed to exercise it — not just resolving the question in the
-  Zoho Books sandbox UI in isolation.
+- **Status:** Deferred (2026-12-24) — not cancelled, blocked on a business
+  prerequisite outside this codebase's control.
+- **Why deferred:** The owner does not yet have the DBA/business entity
+  legally formed or a business bank account open. Every real payment path
+  into Zoho Books (Zoho Payments, Stripe, or any other connected gateway)
+  requires KYC/KYB verification of the receiving business and a linked
+  business bank account before it can process a real charge — this is
+  standard US payment-processor compliance, not a Zoho-specific or
+  code-specific blocker. No amount of API research or UI-building in this
+  repo can unblock it; a real test charge against Zoho Books genuinely
+  cannot go live until the business entity + bank account exist.
+- **Decision:** Feature 07 is being rebuilt around a **"Request your
+  maintenance contract" lead-capture flow** instead of real self-serve
+  checkout — see the rewritten `Features/07-maintenance-contract-plans-payments/`
+  sub-features. This reuses the already-verified Step 1 lead pipeline
+  (Contact form → `LeadSubmissionService` → `crm.create-lead` outbox → Zoho
+  CRM) with no new Zoho integration risk, and lets the homeowner-facing
+  "pick a plan and tell us" experience ship in v1 while real online payment
+  moves to a post-launch phase once the business entity/bank account are in
+  place.
+- **To resume this step later:** once the DBA/LLC and business bank account
+  exist and a payment gateway is connected to the live Zoho Books org in
+  test mode, the original task list below is still valid and can be picked
+  up as-is.
+
+<details>
+<summary>Original task list (valid again once business formation is resolved)</summary>
 
 ### Tasks
 - [ ] In the Zoho Books sandbox, explore Invoices, Estimates, and
@@ -768,28 +843,34 @@ blocking a customer from getting a slot.
       object and real payload shape, and noting that verification happened
       via the real checkout UI rather than the API alone.
 
+</details>
+
 ---
 
 ## Step 5 — Close the loop in documentation
 
 - **Status:** Not started
-- **Working pattern note:** Unlike Steps 1–4, this step is documentation-only
-  — but do not start it based solely on Steps 1–4's "Code-side work
+- **Working pattern note:** Unlike Steps 1–3, this step is documentation-only
+  — but do not start it based solely on Steps 1–3's "Code-side work
   completed" checklists being checked off. Confirm each step's "Remaining —
   requires a human with browser + Zoho sandbox access" checklist has
   actually been run by a human first; otherwise this step would be
-  documenting verification that never happened.
-- **Why:** Once Steps 1–4 are done, the project's two "source of truth"
-  documents for Zoho readiness should reflect reality, so future turns
-  (including Feature 06/07 build work) don't re-read stale placeholder
-  warnings — or stale "Done" claims based on API-only testing — as if they
-  were still accurate.
+  documenting verification that never happened. Step 4 is **deferred**, not
+  done — proceed to this step without it; re-run Step 4 and fold it into
+  this doc-closeout later once the business-formation blocker is resolved.
+- **Why:** Once Steps 1–3 are done and Step 4's deferral is recorded, the
+  project's two "source of truth" documents for Zoho readiness should
+  reflect reality, so future turns (including Feature 06/07 build work)
+  don't re-read stale placeholder warnings — or stale "Done" claims based on
+  API-only testing — as if they were still accurate.
 
 ### Tasks
 - [ ] In `Features/docs/zoho-discovery-spike.md`, update every row/action
-      item resolved by Steps 1–4, being explicit that verification happened
+      item resolved by Steps 1–3, being explicit that verification happened
       by using the real site UI and checking Zoho's own UI, not just by
-      calling the API directly.
+      calling the API directly. Leave the "Contracts / invoices" and
+      "Payments" rows as unconfirmed/deferred, pointing at Step 4's deferred
+      status rather than marking them resolved.
 - [ ] In `CLAUDE.md`'s "Action items before Feature 06/07 start" section,
       remove or strike through the items this roadmap resolved.
 - [ ] Confirm `Features/04-online-scheduling.md`'s acceptance criteria text

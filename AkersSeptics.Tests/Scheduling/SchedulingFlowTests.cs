@@ -77,27 +77,37 @@ public class SchedulingFlowTests : BunitContext
     }
 
     [Fact]
-    public void TimeStep_NoAvailability_OffersPreferredDateAndTimeWindowPicker()
+    public void TimeStep_RendersDatePickerAndPromptsForDateBeforeLoadingTimes()
     {
-        // No availability is returned because no HTTP handler is set up for
-        // the HttpClient in these tests, which bUnit/HttpClient resolves as
-        // a failed request — SchedulingFlow treats that the same as an
-        // empty availability list and shows the fallback date+time picker.
+        // Regression coverage for the "always let them pick a date and
+        // time" redesign: the Time step no longer has a generic
+        // Morning/Afternoon/Evening fallback — it shows a date input first,
+        // and only requests/shows real time slots once a date is picked.
         var cut = Render<SchedulingFlow>();
         cut.Find("button.btn-primary").Click(); // -> address
         cut.Find("#address").Input("123 Main St");
         cut.Find("#zip").Input("20175");
         cut.FindAll("button.btn-primary")[^1].Click(); // -> access
-        cut.FindAll("button.btn-primary")[^1].Click(); // -> time (triggers availability load)
+        cut.FindAll("button.btn-primary")[^1].Click(); // -> time
 
-        var dateInput = cut.Find("#fallback-date");
-        var timeSelect = cut.Find("#fallback-time");
+        var dateInput = cut.Find("#schedule-date");
         Assert.NotNull(dateInput);
-        Assert.NotNull(timeSelect);
+        Assert.Contains("Pick a date above to see available times.", cut.Markup);
+        Assert.Empty(cut.FindAll("#fallback-date"));
+        Assert.Empty(cut.FindAll("#fallback-time"));
+    }
 
-        var options = timeSelect.Children.Select(o => o.GetAttribute("value")).ToList();
-        Assert.Contains("Morning", options);
-        Assert.Contains("Afternoon", options);
-        Assert.Contains("Evening", options);
+    [Fact]
+    public void TimeStep_NextDisabledUntilARealSlotIsHeld()
+    {
+        var cut = Render<SchedulingFlow>();
+        cut.Find("button.btn-primary").Click(); // -> address
+        cut.Find("#address").Input("123 Main St");
+        cut.Find("#zip").Input("20175");
+        cut.FindAll("button.btn-primary")[^1].Click(); // -> access
+        cut.FindAll("button.btn-primary")[^1].Click(); // -> time
+
+        var nextButtons = cut.FindAll("button.btn-primary");
+        Assert.True(nextButtons[^1].HasAttribute("disabled"));
     }
 }

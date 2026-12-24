@@ -18,41 +18,17 @@ public partial class SchedulingFlow : IAsyncDisposable
     private bool _loadingAvailability;
     private Guid? _holdId;
     private (DateTimeOffset Start, DateTimeOffset End)? _selectedSlot;
-    private DateTime _fallbackDate = DateTime.Today.AddDays(1);
-    private string _fallbackTimeWindow = "Morning";
+    private DateTime? _selectedDate;
+    private string? _availabilityError;
     private string? _holdError;
     private bool _submitting;
     private BookingApiResponse? _bookingResult;
 
-    /// <summary>
-    /// Preferred time-of-day windows offered when Markate availability is
-    /// empty (outage or unsupported endpoint) — gives the customer a way to
-    /// pick an approximate time instead of only a date. The office confirms
-    /// the exact window by text, per the feature's acceptance criteria.
-    /// </summary>
-    private static readonly Dictionary<string, (string Label, int StartHour, int EndHour)> FallbackTimeWindows = new()
-    {
-        ["Morning"] = ("Morning (8am - 12pm)", 8, 12),
-        ["Afternoon"] = ("Afternoon (12pm - 4pm)", 12, 16),
-        ["Evening"] = ("Evening (4pm - 7pm)", 16, 19),
-    };
+    /// <summary>Earliest/latest pickable dates for the "pick a date" step — mirrors the 14-day lead-time window the availability API has always supported.</summary>
+    private static DateTime MinSelectableDate => DateTime.Today.AddDays(1);
+    private static DateTime MaxSelectableDate => DateTime.Today.AddDays(14);
 
     private const string ConsentText = BusinessInfo.SmsConsentText;
-
-    /// <summary>
-    /// Business's local timezone (Central). Root cause of a real booking bug
-    /// (2026-12-24): the fallback date/time picker (used whenever Zoho's
-    /// real slot-picker API is unavailable, e.g. FsmAvailabilityApiAvailable
-    /// is false) previously tagged the customer's chosen wall-clock hour
-    /// with TimeSpan.Zero (literal UTC) instead of the business's actual
-    /// offset. A customer picking "9 - 10 am" therefore sent 09:00 UTC to
-    /// Zoho, which Zoho's org (Central time) correctly converted and
-    /// displayed back as 3:00 AM — a 6-hour shift matching exactly what was
-    /// observed. IANA ID (not "Central Standard Time") is used so this
-    /// resolves identically across Windows/Linux and handles CST/CDT
-    /// automatically via <see cref=\"TimeZoneInfo.GetUtcOffset\"/>.
-    /// </summary>
-    private static readonly TimeZoneInfo BusinessTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
 
     private void GoToAddress() => _step = Step.Address;
 
@@ -62,7 +38,24 @@ public partial class SchedulingFlow : IAsyncDisposable
     {
         _step = Step.Time;
         await ConnectHubAsync();
-        await LoadAvailabilityAsync();
+    }
+
+    /// <summary>
+    /// Fired when the customer picks/changes the date on the Time step.
+    /// Per the real scheduling flow: date first, then (and only then) the
+    /// real Zoho time slots available for that single day — no generic
+    /// Morning/Afternoon/Evening fallback and no second "time slots" screen.
+    /// </summary>
+    private async Task OnDateSelectedAsync(ChangeEventArgs e)
+    {
+        if (e.Value is string s && DateTime.TryParse(s, out var picked))
+        {
+            _selectedDate = picked;
+            _holdId = null;
+            _selectedSlot = null;
+            _holdError = null;
+            await LoadAvailabilityAsync(DateOnly.FromDateTime(picked));
+        }
     }
 
     private async Task ConnectHubAsync()
@@ -93,22 +86,39 @@ public partial class SchedulingFlow : IAsyncDisposable
         await _hubConnection.InvokeAsync("JoinServiceArea", _model.ServiceAreaZip);
     }
 
-    private async Task LoadAvailabilityAsync()
+    /// <summary>
+    /// Loads real Zoho time slots for a single customer-picked day. Wrapped
+    /// in try/catch (not just try/finally): previously an HTTP failure here
+    /// threw past this method uncaught, which Blazor WebAssembly surfaces as
+    /// an unrecoverable "An unhandled error has occurred" overlay demanding
+    /// a page reload — exactly the regression reported after slots started
+    /// actually loading. Any failure now degrades to a visible, in-page
+    /// error with a Retry action instead of crashing the whole app.
+    /// </summary>
+    private async Task LoadAvailabilityAsync(DateOnly day)
     {
         _loadingAvailability = true;
+        _availabilityError = null;
+        _availableSlots = [];
         try
         {
-            var from = DateOnly.FromDateTime(DateTime.Today);
-            var to = from.AddDays(14);
+            var to = day.AddDays(1);
             var response = await Http.GetFromJsonAsync<List<AvailabilitySlotResponse>>(
-                $"api/scheduling/availability?zip={Uri.EscapeDataString(_model.ServiceAreaZip)}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
+                $"api/scheduling/availability?zip={Uri.EscapeDataString(_model.ServiceAreaZip)}&from={day:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
             _availableSlots = response ?? [];
+        }
+        catch (Exception)
+        {
+            _availabilityError = "We couldn't load times for that day. Please try again or pick a different date.";
         }
         finally
         {
             _loadingAvailability = false;
         }
     }
+
+    private Task RetryLoadAvailabilityAsync() =>
+        _selectedDate is { } date ? LoadAvailabilityAsync(DateOnly.FromDateTime(date)) : Task.CompletedTask;
 
     private bool IsSelected((DateTimeOffset Start, DateTimeOffset End) slot) =>
         _selectedSlot is { } s && s.Start == slot.Start && s.End == slot.End;
@@ -118,27 +128,44 @@ public partial class SchedulingFlow : IAsyncDisposable
     private bool IsHeldByOther(AvailabilitySlotResponse slot) =>
         !IsSelected(slot) && _heldByOthers.Contains((slot.WindowStart, slot.WindowEnd));
 
+    /// <summary>
+    /// Holds the clicked slot. Wrapped in try/catch (same reasoning as
+    /// <see cref="LoadAvailabilityAsync"/>): an unprotected network failure
+    /// here previously meant clicking a slot could throw past this method
+    /// uncaught and crash the whole WASM app with Blazor's unrecoverable
+    /// "reload" error overlay — now it degrades to the existing in-page
+    /// <see cref="_holdError"/> message instead.
+    /// </summary>
     private async Task HoldSlotAsync(AvailabilitySlotResponse slot)
     {
         _holdError = null;
 
-        if (_holdId is { } previousHold)
+        try
         {
-            await Http.PostAsync($"api/scheduling/holds/{previousHold}/release", null);
-        }
+            if (_holdId is { } previousHold)
+            {
+                await Http.PostAsync($"api/scheduling/holds/{previousHold}/release", null);
+            }
 
-        var response = await Http.PostAsJsonAsync("api/scheduling/holds", new SlotHoldApiRequest(
-            _model.ServiceAreaZip, slot.WindowStart, slot.WindowEnd, _sessionId));
-        var result = await response.Content.ReadFromJsonAsync<SlotHoldApiResponse>();
+            var response = await Http.PostAsJsonAsync("api/scheduling/holds", new SlotHoldApiRequest(
+                _model.ServiceAreaZip, slot.WindowStart, slot.WindowEnd, _sessionId));
+            var result = await response.Content.ReadFromJsonAsync<SlotHoldApiResponse>();
 
-        if (result is { Success: true })
-        {
-            _holdId = result.HoldId;
-            _selectedSlot = (slot.WindowStart, slot.WindowEnd);
+            if (result is { Success: true })
+            {
+                _holdId = result.HoldId;
+                _selectedSlot = (slot.WindowStart, slot.WindowEnd);
+            }
+            else
+            {
+                _holdError = result?.Error ?? "That time window was just taken. Please pick another.";
+                _holdId = null;
+                _selectedSlot = null;
+            }
         }
-        else
+        catch (Exception)
         {
-            _holdError = result?.Error ?? "That time window was just taken. Please pick another.";
+            _holdError = "We couldn't hold that time. Please try again.";
             _holdId = null;
             _selectedSlot = null;
         }
@@ -146,21 +173,18 @@ public partial class SchedulingFlow : IAsyncDisposable
 
     private async Task SubmitBookingAsync()
     {
+        // No fallback window exists anymore — the customer must have
+        // selected a real Zoho slot (see Step.Time) before reaching this
+        // step, and the Next button there is disabled until a slot is held.
+        if (_selectedSlot is not { } slot)
+        {
+            _holdError = "Please go back and pick a time.";
+            return;
+        }
+
         _submitting = true;
         try
         {
-            var fallbackDateUnspecified = DateTime.SpecifyKind(_fallbackDate, DateTimeKind.Unspecified);
-            var fallbackWindow = FallbackTimeWindows.TryGetValue(_fallbackTimeWindow, out var window)
-                ? window
-                : FallbackTimeWindows["Morning"];
-            // Tag the customer's chosen wall-clock hour with the business's
-            // actual local offset (not TimeSpan.Zero/UTC) — see
-            // BusinessTimeZone's doc comment for the real bug this fixes.
-            var fallbackStartLocal = fallbackDateUnspecified.AddHours(fallbackWindow.StartHour);
-            var fallbackEndLocal = fallbackDateUnspecified.AddHours(fallbackWindow.EndHour);
-            var windowStart = _selectedSlot?.Start ?? new DateTimeOffset(fallbackStartLocal, BusinessTimeZone.GetUtcOffset(fallbackStartLocal));
-            var windowEnd = _selectedSlot?.End ?? new DateTimeOffset(fallbackEndLocal, BusinessTimeZone.GetUtcOffset(fallbackEndLocal));
-
             var response = await Http.PostAsJsonAsync("api/scheduling/bookings", new BookingApiRequest(
                 _holdId,
                 _model.ServiceType,
@@ -169,8 +193,8 @@ public partial class SchedulingFlow : IAsyncDisposable
                 _model.Address,
                 _model.ServiceAreaZip,
                 new AccessQuestionsModel(_model.LidOrPanelLocation, _model.GateCode, _model.HasPets, _model.ParkingNotes),
-                windowStart,
-                windowEnd,
+                slot.Start,
+                slot.End,
                 _model.Name,
                 _model.Phone,
                 _model.Email,
@@ -181,6 +205,10 @@ public partial class SchedulingFlow : IAsyncDisposable
             {
                 _step = Step.Confirmation;
             }
+        }
+        catch (Exception)
+        {
+            _bookingResult = new BookingApiResponse(false, null, string.Empty, ["Something went wrong submitting your booking. Please try again."]);
         }
         finally
         {

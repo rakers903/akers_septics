@@ -3,6 +3,8 @@ using AkersSeptics.Core.Leads;
 using AkersSeptics.Core.Outbox;
 using AkersSeptics.Core.Scheduling;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace AkersSeptics.Data;
 
@@ -150,5 +152,46 @@ public class AppDbContext : DbContext
             entity.Property(e => e.AppliedModifierIds).IsRequired();
             entity.HasIndex(e => e.LeadId);
         });
+
+        // Npgsql's "timestamp with time zone" column type only accepts
+        // DateTimeOffset values whose Offset is exactly zero (it always
+        // stores/reads as UTC) — see
+        // Npgsql.Internal.Converters.DateTimeOffsetConverter. Every
+        // DateTimeOffset in this model up to now happened to already be UTC
+        // (TimeProvider.GetUtcNow(), DateTimeOffset.UtcNow), so this never
+        // surfaced. That stopped being true the moment GetAvailabilityAsync's
+        // timezone fix (zoho-timezone-bug-PAUSED.md) started returning real
+        // Zoho slot times tagged with the business's actual Central offset
+        // (e.g. -06:00) — SlotHold.WindowStart/WindowEnd and
+        // Appointment.WindowStart/WindowEnd then carry that same non-zero
+        // offset straight through to EF, and Npgsql throws ArgumentException
+        // ("only offset 0 (UTC) is supported") the instant one is saved.
+        // Applying ToUniversalTime() in a model-wide value converter (rather
+        // than fixing only the scheduling entities) means any current or
+        // future DateTimeOffset column is automatically safe for Postgres
+        // without every call site needing to remember to normalize first —
+        // the wall-clock instant is unchanged, only its string
+        // representation's offset changes to +00:00.
+        var utcDateTimeOffsetConverter = new ValueConverter<DateTimeOffset, DateTimeOffset>(
+            toProvider => toProvider.ToUniversalTime(),
+            fromProvider => fromProvider);
+        var nullableUtcDateTimeOffsetConverter = new ValueConverter<DateTimeOffset?, DateTimeOffset?>(
+            toProvider => toProvider.HasValue ? toProvider.Value.ToUniversalTime() : toProvider,
+            fromProvider => fromProvider);
+
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetProperties())
+            {
+                if (property.ClrType == typeof(DateTimeOffset))
+                {
+                    property.SetValueConverter(utcDateTimeOffsetConverter);
+                }
+                else if (property.ClrType == typeof(DateTimeOffset?))
+                {
+                    property.SetValueConverter(nullableUtcDateTimeOffsetConverter);
+                }
+            }
+        }
     }
 }

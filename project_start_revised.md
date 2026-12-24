@@ -18,7 +18,7 @@ _Blazor, mobile-first, Zoho CRM/FSM/Books. Modeled on the conversion structure o
 
 **Services sold:**
 - **Repairs**: broken spray heads, broken aerators, pump failures, broken float switches, alarm issues, cracked/broken pipes, and an "other / not sure" catch-all.
-- **Aerobic system maintenance contracts**: fixed-price, county-compliance-oriented recurring service contract, sold online via checkout.
+- **Aerobic system maintenance contracts**: fixed-price, county-compliance-oriented recurring service contract. **v1 sells this via a "request your contract" online lead form, not real online checkout/payment** — real self-serve checkout is deferred post-v1, blocked on the business's DBA/entity formation and business bank account (both required before any payment gateway can be connected/verified for Zoho Books). See Section 3 and `Features/docs/zoho-credential-retrofit-roadmap.md` Step 4.
 
 **Core features:**
 - Blazor Web App (SSR + interactive islands), mobile-first, per the original tech stack and architecture (Section 3 of the original PRD, unchanged).
@@ -26,7 +26,7 @@ _Blazor, mobile-first, Zoho CRM/FSM/Books. Modeled on the conversion structure o
 - **Range-based repair estimator**: one question per screen; each repair type has a base low–high range plus modifiers (trigger, low/high delta, customer-facing reason), all DB-editable. The estimator **does not** check contract/customer status — repairs are always billed separately from contract status, so the estimator works standalone and does not depend on a live Zoho lookup to render a price.
 - **Online scheduling** for repair diagnostics/visits and for maintenance-contract sales meetings, with Zoho FSM-backed availability and a SignalR-based slot hold to prevent double-booking.
 - **Two-way texting**, logged to the customer record, with an after-hours auto-reply and appointment/contract-renewal reminders.
-- **Maintenance contract checkout**: fixed price, PCI-compliant hosted payment flow, catalog-ID-only pricing (server ignores any client-supplied price).
+- **Maintenance contract request flow (v1)**: fixed-price plan catalog, customer/service-address capture, agreement checkbox with linked terms, and a lead submitted to Zoho CRM for office follow-up — same proven outbox pipeline as the Contact form. **Real checkout (PCI-compliant hosted payment flow, catalog-ID-only pricing, server ignoring any client-supplied price) is deferred post-v1**, pending business entity/bank account formation; the plan catalog and UI are still built now so the swap to real payment later is additive, not a rebuild.
 - **System record** per property (system type, tank/aerator details, access notes, contract status, repair history) mirrored from Zoho CRM.
 - Site map: Home, Repairs (per-type pages), Maintenance Plans, Estimator/Schedule, Pricing & Financing, Offers, Service Areas (top 3–5 highest-intent counties/cities), About, Contact.
 
@@ -38,6 +38,7 @@ _Blazor, mobile-first, Zoho CRM/FSM/Books. Modeled on the conversion structure o
 - **No customer/account portal** in v1 (confirmed from original PRD, unchanged) — Phase 8 candidate.
 - **No long-tail city/county pages** in v1 — ship only the top 3–5 highest-intent service areas; the rest is a post-launch SEO backlog item.
 - **No contract-aware pricing logic in the estimator** — repairs are billed the same whether or not the customer has an active maintenance contract, so the estimator never needs to query contract status.
+- **No real online payment/checkout in v1** (added after initial PRD review) — deferred, not cancelled. Blocked on the business's DBA/entity formation and a business bank account, both required before any payment gateway can be connected/verified against Zoho Books. v1 replaces self-serve checkout with a "request your contract" lead form reusing the existing Contact-form → Zoho CRM pipeline; revisit once the business entity/bank account exist.
 
 ## 4. Success Metric & Guardrail Metrics
 
@@ -56,7 +57,7 @@ _Blazor, mobile-first, Zoho CRM/FSM/Books. Modeled on the conversion structure o
 ## 5. Edge Cases & Operational Requirements
 
 - **No-JS / WASM-load-failure fallback:** if the interactive estimator/scheduler island fails to load, the SSR shell must still render the sticky Call | Text | Schedule bar — never a blank page.
-- **Partial integration failure:** if a maintenance contract payment succeeds but the Zoho contract/customer write fails, the order must land in a manual-review queue with an alert — never silently lost. This is the outbox pattern applied to the highest-stakes write in the system.
+- **Partial integration failure:** if a maintenance contract request's Zoho lead/contact write fails, it must land in a manual-review queue with an alert — never silently lost. This is the outbox pattern applied to the highest-stakes write in the system. (Originally written for the payment-succeeds/Zoho-fails case; v1 has no real payment per Section 3's deferral, so this applies to the lead-capture write instead. Re-apply to the payment case once real checkout ships post-launch.)
 - **Multi-system properties:** the system record and estimator must support more than one aerobic system/tank per address.
 - **"I don't know" answers:** every estimator question must accept an "I don't know" response, which widens the range rather than forcing a guess, with a reason shown to the customer.
 - **Diagnosis mismatch:** the result screen must always state that the range is not final and the technician confirms the actual price on-site before work starts, with customer approval required.
@@ -70,7 +71,7 @@ _Blazor, mobile-first, Zoho CRM/FSM/Books. Modeled on the conversion structure o
 3. **Staff readiness:** Produce a short runbook for office staff covering the new texting/inbox behavior before the texting phase goes live.
 4. **Estimator pricing governance:** Repair base ranges and modifiers are owner-edited in the database (no deploy required); compare estimator output to real invoices monthly to catch drift and protect trust.
 5. **Full launch:** Enable marketing spend and expand service-area pages beyond the initial top 3–5 only after booking completion rate and guardrail metrics are stable for at least one full business cycle.
-6. **Post-launch (Phase 8 candidates):** Customer/account portal, desktop chat widget, long-tail service-area pages, financing integration.
+6. **Post-launch (Phase 8 candidates):** Customer/account portal, desktop chat widget, long-tail service-area pages, financing integration, and **real online checkout/payment for maintenance contracts** (once the business's DBA/entity and business bank account are set up, replacing v1's "request your contract" lead form with the originally-planned self-serve checkout).
 
 ---
 
